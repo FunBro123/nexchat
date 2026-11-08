@@ -1,0 +1,26 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isChatMember(chatId) {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/chats/$(chatId))
+        && request.auth.uid in firestore.get(/databases/(default)/documents/chats/$(chatId)).data.memberIds;
+    }
+
+    match /chat-uploads/{chatId}/{fileName} {
+      allow read: if isChatMember(chatId);
+      allow create: if isChatMember(chatId)
+        && request.resource.size < 15 * 1024 * 1024
+        && request.resource.contentType.matches('(image/.*|audio/.*|application/pdf|text/plain)');
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
