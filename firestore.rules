@@ -12,10 +12,18 @@ service cloud.firestore {
     }
 
     match /users/{userId} {
-      allow read: if signedIn();
-      allow create, update: if signedIn() && request.auth.uid == userId
+      // Profiles and phone numbers are private by default.
+      allow read: if signedIn() && request.auth.uid == userId;
+      allow create: if signedIn()
+        && request.auth.uid == userId
         && request.resource.data.keys().hasOnly([
           'displayName', 'photoURL', 'phoneNumber', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.phoneNumber == request.auth.token.phone_number;
+      allow update: if signedIn()
+        && request.auth.uid == userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'displayName', 'photoURL', 'updatedAt'
         ]);
       allow delete: if signedIn() && request.auth.uid == userId;
     }
@@ -23,10 +31,10 @@ service cloud.firestore {
     match /chats/{chatId} {
       allow read: if signedIn() && request.auth.uid in resource.data.memberIds;
       allow create: if signedIn()
-        && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.memberIds is list
         && request.resource.data.memberIds.size() >= 2
         && request.resource.data.memberIds.size() <= 50
+        && request.auth.uid in request.resource.data.memberIds
         && request.resource.data.createdBy == request.auth.uid;
       allow update: if signedIn()
         && request.auth.uid in resource.data.memberIds
