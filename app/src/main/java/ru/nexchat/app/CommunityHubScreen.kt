@@ -160,7 +160,7 @@ fun CommunityHubScreen(
                                                     if (!joined.success) notice = joined.message
                                                     else reloadDirectory()
                                                 }
-                                                if (role != null || communityMemberships[community.id] != null) {
+                                                if (role != null || memberships[community.id] != null) {
                                                     selectedCommunity = community
                                                     reloadChannels(community.id)
                                                     screen = "channels"
