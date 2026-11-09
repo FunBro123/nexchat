@@ -1848,8 +1848,9 @@ private fun ChatScreen(
                     setAudioSource(MediaRecorder.AudioSource.MIC)
                     setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
                     setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-                    setAudioEncodingBitRate(96000)
-                    setAudioSamplingRate(44100)
+                    // Smaller mono AAC files upload faster while keeping speech clear.
+                    setAudioEncodingBitRate(48000)
+                    setAudioSamplingRate(24000)
                     setOutputFile(file.absolutePath)
                     prepare()
                     start()
@@ -2504,6 +2505,8 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
     var transcribing by remember(message.id) { mutableStateOf(false) }
     var transcriptionStatus by remember(message.id) { mutableStateOf("") }
     var transcriptionError by remember(message.id) { mutableStateOf("") }
+    // Reuse the signed URL for playback and transcription in this message bubble.
+    var signedAudioUrl by remember(message.id) { mutableStateOf<String?>(null) }
     val bars = listOf(8, 15, 11, 20, 13, 24, 16, 10, 19, 25, 14, 21, 12, 18, 9, 22, 15, 11, 20, 13, 24, 16, 10, 18)
 
     LaunchedEffect(playing, player) {
@@ -2543,14 +2546,14 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                         scope.launch {
                             loading = true
                             error = ""
-                            val signed = withContext(Dispatchers.IO) {
+                            val audioUrl = signedAudioUrl ?: withContext(Dispatchers.IO) {
                                 SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
-                            }
-                            if (signed.success && !signed.value.isNullOrBlank()) {
+                            }.value?.also { signedAudioUrl = it }
+                            if (!audioUrl.isNullOrBlank()) {
                                 runCatching {
                                     val mp = MediaPlayer()
                                     player = mp
-                                    mp.setDataSource(signed.value)
+                                    mp.setDataSource(audioUrl)
                                     mp.setOnPreparedListener {
                                         durationMs = it.duration.coerceAtLeast(0)
                                         positionMs = 0
@@ -2633,13 +2636,12 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                         transcriptionError = ""
                         transcriptionStatus = "Подготавливаю распознавание…"
                         try {
-                            val signed = withContext(Dispatchers.IO) {
-                                SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
-                            }
-                            if (!signed.success || signed.value.isNullOrBlank()) {
-                                throw IllegalStateException(signed.message.ifBlank { "Не удалось получить голосовое сообщение." })
-                            }
-                            val result = VoiceTranscriber.transcribe(context, signed.value) { status ->
+                            val audioUrl = signedAudioUrl ?: withContext(Dispatchers.IO) {
+                                val signed = SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
+                                if (!signed.success) throw IllegalStateException(signed.message)
+                                signed.value ?: throw IllegalStateException("Не удалось получить голосовое сообщение.")
+                            }.also { signedAudioUrl = it }
+                            val result = VoiceTranscriber.transcribe(context, audioUrl) { status ->
                                 transcriptionStatus = status
                             }
                             transcript = result
