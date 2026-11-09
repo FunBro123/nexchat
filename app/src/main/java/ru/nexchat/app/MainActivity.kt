@@ -67,10 +67,9 @@ private val Accent = Color(0xFF665BFF)
 private val Cyan = Color(0xFF25C8F2)
 private val Green = Color(0xFF45D69A)
 
-// Hide temporary/demo chats from the home list without deleting server data.
-private val hiddenChatTitles = setOf("александр", "данил", "наши", "софия")
-private fun visibleChats(chats: List<NexChat>): List<NexChat> =
-    chats.filterNot { it.title.trim().lowercase() in hiddenChatTitles }
+// Keep every chat returned by the server visible; titles are user data,
+// so the UI must not silently hide chats based on their names.
+private fun visibleChats(chats: List<NexChat>): List<NexChat> = chats
 
 private fun chatTimeLabel(value: String): String {
     return runCatching {
