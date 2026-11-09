@@ -124,6 +124,38 @@ private fun NexChatApp() {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
+    LaunchedEffect(Unit) {
+        val saved = withContext(Dispatchers.IO) { SessionStore.read(context) }
+        if (saved != null) {
+            busy = true
+            notice = "Восстанавливаю предыдущий вход…"
+            val refreshed = withContext(Dispatchers.IO) {
+                SupabaseAuth.refresh(saved.refreshToken, saved.email)
+            }
+            val active = refreshed.session
+            if (refreshed.success && active != null) {
+                val me = withContext(Dispatchers.IO) { SupabaseChat.currentUser(active.accessToken) }
+                if (me.success && me.value != null) {
+                    withContext(Dispatchers.IO) { SessionStore.save(context, active) }
+                    session = active
+                    userId = me.value.id
+                    page = "home"
+                    notice = ""
+                    val list = withContext(Dispatchers.IO) {
+                        SupabaseChat.listChats(active.accessToken, me.value.id)
+                    }
+                    if (list.success) chats = visibleChats(list.value.orEmpty())
+                    else notice = list.message
+                } else {
+                    notice = me.message.ifBlank { "Не удалось восстановить вход. Войди ещё раз." }
+                }
+            } else {
+                notice = refreshed.message.ifBlank { "Сессия истекла. Войди ещё раз." }
+            }
+            busy = false
+        }
+    }
+
     fun startDirectCall(chat: NexChat, video: Boolean) {
         val active = session
         if (active == null) {
@@ -329,6 +361,7 @@ private fun NexChatApp() {
                                 val active = result.session
                                 val me = withContext(Dispatchers.IO) { SupabaseChat.currentUser(active.accessToken) }
                                 if (me.success && me.value != null) {
+                                    withContext(Dispatchers.IO) { SessionStore.save(context, active) }
                                     session = active
                                     userId = me.value.id
                                     notice = ""
@@ -754,6 +787,7 @@ private fun NexChatApp() {
                         }
                     },
                     onLogout = {
+                        SessionStore.clear(context)
                         session = null
                         userId = ""
                         chats = emptyList()
