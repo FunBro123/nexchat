@@ -424,6 +424,25 @@ private fun NexChatApp() {
         }
     }
 
+    LaunchedEffect(activeCallId, activeGroupCall, incomingCall, callAccepted, page) {
+        if (!activeGroupCall || page != "call" || !incomingCall || callAccepted) return@LaunchedEffect
+        val active = session ?: return@LaunchedEffect
+        val callId = activeCallId ?: return@LaunchedEffect
+        while (page == "call" && activeCallId == callId && activeGroupCall && incomingCall && !callAccepted) {
+            val participants = withContext(Dispatchers.IO) {
+                SupabaseChat.loadGroupCallParticipants(active.accessToken, callId)
+            }
+            val own = participants.value.orEmpty().firstOrNull { it.userId == userId }
+            if (own?.status in setOf("missed", "left")) {
+                callStatus = "Организатор завершил групповой звонок."
+                delay(700L)
+                if (activeCallId == callId) clearActiveCall()
+                break
+            }
+            delay(1400L)
+        }
+    }
+
     LaunchedEffect(activeCallId, callAccepted, page, activeGroupCall) {
         if (activeGroupCall) return@LaunchedEffect
         val active = session
@@ -1117,8 +1136,12 @@ private fun NexChatApp() {
                                         withContext(Dispatchers.IO) {
                                             if (activeGroupCall) {
                                                 SupabaseChat.updateGroupCallParticipant(active.accessToken, activeId, userId, "left")
-                                                groupCallParticipants.filter { it.status == "joined" && it.userId != userId }.forEach { participant ->
+                                                groupCallParticipants.filter { it.userId != userId && it.status == "joined" }.forEach { participant ->
                                                     SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, participant.userId, "left")
+                                                }
+                                                groupCallParticipants.filter { it.status == "invited" }.forEach { participant ->
+                                                    SupabaseChat.updateGroupCallParticipant(active.accessToken, activeId, participant.userId, "missed")
+                                                    SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, participant.userId, "cancel")
                                                 }
                                                 if (groupCallParticipants.count { it.status == "joined" } <= 1) SupabaseChat.updateGroupCallSession(active.accessToken, activeId, if (callWasConnected) "completed" else "cancelled", duration)
                                             } else if (peerId != null) {
