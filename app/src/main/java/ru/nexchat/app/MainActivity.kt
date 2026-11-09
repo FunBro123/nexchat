@@ -142,10 +142,17 @@ private fun NexChatApp() {
             if (!peer.success || peer.value.isNullOrBlank()) {
                 notice = peer.message.ifBlank { "Не удалось найти собеседника." }
             } else {
-                activeCallId = UUID.randomUUID().toString()
+                val newCallId = UUID.randomUUID().toString()
+                val saved = withContext(Dispatchers.IO) {
+                    SupabaseChat.saveCallHistoryStart(active.accessToken, newCallId, chat.id, userId, peer.value!!, if (video) "video" else "audio")
+                }
+                if (!saved.success) {
+                    notice = saved.message
+                    return@launch
+                }
+                activeCallId = newCallId
                 callStartedAtMillis = System.currentTimeMillis()
                 callWasConnected = false
-                scope.launch(Dispatchers.IO) { SupabaseChat.saveCallHistoryStart(active.accessToken, activeCallId!!, chat.id, userId, peer.value!!, if (video) "video" else "audio") }
                 activeCallChatId = chat.id
                 activeCallPeerId = peer.value
                 activeCallTitle = chat.title
@@ -194,7 +201,6 @@ private fun NexChatApp() {
                 activeCallId = offer.callId
                 callStartedAtMillis = System.currentTimeMillis()
                 callWasConnected = false
-                scope.launch(Dispatchers.IO) { SupabaseChat.saveCallHistoryStart(active.accessToken, offer.callId, offer.chatId, offer.fromUserId, offer.toUserId, if (offer.payload.optBoolean("video", false)) "video" else "audio") }
                 activeCallChatId = offer.chatId
                 activeCallPeerId = offer.fromUserId
                 activeCallTitle = chats.firstOrNull { it.id == offer.chatId }?.title ?: "Входящий звонок"
