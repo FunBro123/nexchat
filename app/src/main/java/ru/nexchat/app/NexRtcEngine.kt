@@ -178,11 +178,12 @@ class NexRtcEngine(
                 )
                 if (remoteDescriptionSet) pc.addIceCandidate(candidate) else pendingIce.add(candidate)
             }
-            "cancel", "reject", "busy", "hangup" -> onState(
+            "cancel", "reject", "busy", "hangup", "missed" -> onState(
                 when (type) {
                     "reject" -> "Звонок отклонён."
                     "busy" -> "Собеседник занят."
                     "cancel" -> "Звонок отменён."
+                    "missed" -> "Пропущенный вызов."
                     else -> "Звонок завершён."
                 }
             )
