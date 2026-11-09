@@ -560,16 +560,26 @@ private fun NexChatApp() {
                         LaunchedEffect(chat.id, active.accessToken) {
                             val history = withContext(Dispatchers.IO) { SupabaseChat.loadCallHistory(active.accessToken, userId, chat.id) }
                             if (history.success) chatCallHistory = history.value.orEmpty()
+                            val initial = withContext(Dispatchers.IO) {
+                                SupabaseChat.loadMessages(active.accessToken, chat.id)
+                            }
+                            if (initial.success) {
+                                messages = initial.value.orEmpty()
+                            } else {
+                                notice = initial.message
+                            }
                             while (true) {
-                                val result = withContext(Dispatchers.IO) {
-                                    SupabaseChat.loadMessages(active.accessToken, chat.id)
+                                val latest = messages.lastOrNull()
+                                if (latest != null) {
+                                    val result = withContext(Dispatchers.IO) {
+                                        SupabaseChat.loadNewMessages(active.accessToken, chat.id, latest)
+                                    }
+                                    if (result.success && result.value.orEmpty().isNotEmpty()) {
+                                        messages = (messages + result.value.orEmpty()).distinctBy { it.id }
+                                            .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                    }
                                 }
-                                if (result.success) messages = (messages + result.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
-                                val history = withContext(Dispatchers.IO) {
-                                    SupabaseChat.loadCallHistory(active.accessToken, userId, chat.id)
-                                }
-                                if (history.success) chatCallHistory = history.value.orEmpty()
-                                delay(4000)
+                                delay(2500)
                             }
                         }
                         ChatScreen(
@@ -612,85 +622,68 @@ private fun NexChatApp() {
                             onVoiceReady = { voiceFile ->
                                 scope.launch {
                                     notice = "Отправляю голосовое сообщение…"
-                                    try {
-                                        val bytes = withContext(Dispatchers.IO) {
-                                            voiceFile.inputStream().use { input ->
-                                                val output = java.io.ByteArrayOutputStream()
-                                                val buffer = ByteArray(8192)
-                                                var total = 0
-                                                while (true) {
-                                                    val count = input.read(buffer)
-                                                    if (count < 0) break
-                                                    total += count
-                                                    if (total > 50 * 1024 * 1024) {
-                                                        throw IllegalArgumentException("Голосовое сообщение больше 50 МБ.")
-                                                    }
-                                                    output.write(buffer, 0, count)
-                                                }
-                                                output.toByteArray()
-                                            }
-                                        }
-                                        val name = voiceFile.name
+                                    val size = voiceFile.length()
+                                    if (size <= 0L || size > 50L * 1024 * 1024) {
+                                        notice = "Голосовое сообщение должно быть не больше 50 МБ."
+                                    } else {
                                         val uploaded = withContext(Dispatchers.IO) {
-                                            SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, bytes, name, "audio/mp4")
+                                            SupabaseChat.uploadChatMedia(
+                                                active.accessToken, chat.id, userId,
+                                                voiceFile.inputStream(), size, voiceFile.name, "audio/mp4"
+                                            )
                                         }
                                         if (uploaded.success && uploaded.value != null) {
                                             val sent = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, name, "audio/mp4", bytes.size.toLong())
+                                                SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, voiceFile.name, "audio/mp4", size)
                                             }
                                             if (sent.success && sent.value != null) {
-                                                messages = (messages + sent.value)
-                                                    .distinctBy { it.id }
+                                                messages = (messages + sent.value).distinctBy { it.id }
                                                     .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                                 notice = "Голосовое сообщение отправлено."
                                             } else notice = sent.message
                                         } else notice = uploaded.message
-                                    } catch (error: Exception) {
-                                        notice = error.message ?: "Не удалось обработать голосовое сообщение."
-                                    } finally {
-                                        withContext(Dispatchers.IO) { voiceFile.delete() }
                                     }
+                                    withContext(Dispatchers.IO) { voiceFile.delete() }
                                 }
                             },
                             onAttach = { uri ->
-                                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                                val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.take(100) ?: "attachment"
-                                scope.launch {
-                                    notice = "Загружаю вложение…"
-                                    val attachmentRead = withContext(Dispatchers.IO) {
-                                        runCatching {
-                                            context.contentResolver.openInputStream(uri)?.use { input ->
-                                                val output = java.io.ByteArrayOutputStream()
-                                                val buffer = ByteArray(8192)
-                                                var total = 0
-                                                while (true) {
-                                                    val count = input.read(buffer)
-                                                    if (count < 0) break
-                                                    total += count
-                                                    if (total > 50 * 1024 * 1024) {
-                                                        throw IllegalArgumentException("Файл больше 50 МБ: это ограничение защищает память телефона.")
-                                                    }
-                                                    output.write(buffer, 0, count)
-                                                }
-                                                output.toByteArray()
-                                            }
+                                val resolver = context.contentResolver
+                                var fileName = "attachment"
+                                var fileSize = -1L
+                                runCatching {
+                                    resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE), null, null, null)?.use { cursor ->
+                                        if (cursor.moveToFirst()) {
+                                            val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                            val sizeIndex = cursor.getColumnIndex(android.provider.OpenableColumns.SIZE)
+                                            if (nameIndex >= 0) fileName = cursor.getString(nameIndex)?.takeIf { it.isNotBlank() } ?: fileName
+                                            if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) fileSize = cursor.getLong(sizeIndex)
                                         }
                                     }
-                                    val bytes = attachmentRead.getOrNull()
-                                    if (bytes == null) {
-                                        notice = attachmentRead.exceptionOrNull()?.message
-                                            ?: "Не удалось прочитать выбранный файл."
+                                }
+                                val mime = resolver.getType(uri) ?: "application/octet-stream"
+                                scope.launch {
+                                    notice = "Загружаю вложение…"
+                                    if (fileSize > 50L * 1024 * 1024) {
+                                        notice = "Файл больше 50 МБ."
                                     } else {
                                         val uploaded = withContext(Dispatchers.IO) {
-                                            SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, bytes, fileName, mime)
+                                            val input = resolver.openInputStream(uri)
+                                                ?: throw java.io.IOException("Не удалось открыть выбранный файл.")
+                                            SupabaseChat.uploadChatMedia(
+                                                active.accessToken, chat.id, userId,
+                                                input, fileSize, fileName, mime
+                                            )
                                         }
                                         if (uploaded.success && uploaded.value != null) {
                                             val sent = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, fileName, mime, bytes.size.toLong())
+                                                SupabaseChat.sendAttachment(
+                                                    active.accessToken, chat.id, userId, uploaded.value,
+                                                    fileName, mime, fileSize.coerceAtLeast(0L)
+                                                )
                                             }
-                                            if (sent.success) {
-                                                val updated = withContext(Dispatchers.IO) { SupabaseChat.loadMessages(active.accessToken, chat.id) }
-                                                if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                            if (sent.success && sent.value != null) {
+                                                messages = (messages + sent.value).distinctBy { it.id }
+                                                    .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                                 notice = "Вложение отправлено."
                                             } else notice = sent.message
                                         } else notice = uploaded.message
