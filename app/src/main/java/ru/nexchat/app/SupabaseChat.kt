@@ -1048,7 +1048,17 @@ object SupabaseChat {
                     item.optString("created_at")
                 )
             }
-            ChatApiResult(true, signals)
+            val pendingSignals = signals.filter { signal ->
+                if (signal.signalType != "group_invite") return@filter true
+                val call = URLEncoder.encode(signal.callId, "UTF-8")
+                val userIdEncoded = URLEncoder.encode(userId, "UTF-8")
+                val participantPath = "/rest/v1/group_call_participants?select=status&call_id=eq.$call&user_id=eq.$userIdEncoded&limit=1"
+                val (participantCode, participantRaw) = request("GET", participantPath, accessToken)
+                if (participantCode !in 200..299) return@filter false
+                val participant = JSONArray(participantRaw).optJSONObject(0)
+                participant?.optString("status") in setOf("invited", "ringing")
+            }
+            ChatApiResult(true, pendingSignals)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось проверить входящие звонки.")
         }
