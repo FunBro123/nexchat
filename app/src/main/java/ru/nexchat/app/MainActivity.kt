@@ -1290,6 +1290,18 @@ private fun ChatScreen(
     val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) onAttach(uri) }
+    fun launchCircleVideo() {
+        val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
+            putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 15)
+            putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
+            putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 45L * 1024L * 1024L)
+        }
+        if (intent.resolveActivity(context.packageManager) != null) {
+            circleVideoLauncher.launch(intent)
+        } else {
+            recordNotice = "На устройстве не найдено приложение камеры."
+        }
+    }
     var pendingCircleVideo by remember { mutableStateOf(false) }
     val circleVideoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
