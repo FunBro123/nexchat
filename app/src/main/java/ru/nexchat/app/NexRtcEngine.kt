@@ -48,6 +48,16 @@ class NexRtcEngine(
     val eglContext get() = eglBase.eglBaseContext
     val localVideoTrack get() = videoTrack
 
+    fun setMicrophoneEnabled(enabled: Boolean) {
+        audioTrack?.setEnabled(enabled)
+    }
+
+    fun setCameraEnabled(enabled: Boolean) {
+        if (!videoEnabled) return
+        videoTrack?.setEnabled(enabled)
+        if (enabled) onState("Камера включена") else onState("Камера выключена")
+    }
+
     fun start(video: Boolean) {
         if (closed || peer != null) return
         videoEnabled = video
