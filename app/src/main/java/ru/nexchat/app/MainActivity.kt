@@ -1162,6 +1162,89 @@ private fun ChatScreen(
 }
 
 @Composable
+private fun CallHistoryScreen(
+    history: List<NexCallHistory>,
+    chats: List<NexChat>,
+    currentUserId: String,
+    onBack: () -> Unit,
+    onOpenChat: (NexChat) -> Unit
+) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            Text("Звонки", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+        if (history.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("История звонков пока пуста", color = Muted)
+            }
+        } else {
+            LazyColumn(contentPadding = PaddingValues(bottom = 20.dp)) {
+                items(history, key = { it.callId }) { call ->
+                    val chat = chats.firstOrNull { it.id == call.chatId }
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clickable(enabled = chat != null) { if (chat != null) onOpenChat(chat) }
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(44.dp).clip(CircleShape).background(Panel), contentAlignment = Alignment.Center) {
+                            Icon(if (call.mediaType == "video") Icons.Default.Videocam else Icons.Default.Call,
+                                null, tint = if (call.callerId == currentUserId) Cyan else Green)
+                        }
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(chat?.title ?: "Чат", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text(callHistoryDescription(call, currentUserId), color = Muted, fontSize = 11.sp)
+                            Text(call.startedAt.replace("T", " ").take(16), color = Muted, fontSize = 10.sp)
+                        }
+                        Text(callDuration(call.durationSeconds), color = Muted, fontSize = 11.sp)
+                    }
+                    HorizontalDivider(color = Color(0xFF1B2638))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallHistoryRow(call: NexCallHistory, currentUserId: String) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Panel).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(if (call.mediaType == "video") Icons.Default.Videocam else Icons.Default.Call,
+            null, tint = if (call.callerId == currentUserId) Cyan else Green)
+        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Text(if (call.callerId == currentUserId) "Исходящий звонок" else "Входящий звонок",
+                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(callHistoryDescription(call, currentUserId), color = Muted, fontSize = 10.sp)
+        }
+        Text(callDuration(call.durationSeconds), color = Muted, fontSize = 10.sp)
+    }
+}
+
+private fun callHistoryDescription(call: NexCallHistory, currentUserId: String): String {
+    val status = when (call.status) {
+        "completed" -> "Завершён"
+        "missed" -> "Пропущен"
+        "rejected" -> "Отклонён"
+        "cancelled" -> "Отменён"
+        "failed" -> "Не состоялся"
+        "ongoing", "ringing" -> "Не завершён"
+        else -> call.status
+    }
+    val kind = if (call.mediaType == "video") "Видеозвонок" else "Аудиозвонок"
+    return "$kind · $status"
+}
+
+private fun callDuration(seconds: Long): String {
+    if (seconds <= 0) return ""
+    val minutes = seconds / 60
+    val remainder = seconds % 60
+    return "%02d:%02d".format(minutes, remainder)
+}
+
+@Composable
 private fun CallScreen(
     title: String,
     video: Boolean,
