@@ -1657,7 +1657,7 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
                         useController = false
                         resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                         setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        setSurfaceType(androidx.media3.ui.PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
+                        setVideoTextureView(android.view.TextureView(viewContext))
                         player = exoPlayer
                         playerView = this
                     }
