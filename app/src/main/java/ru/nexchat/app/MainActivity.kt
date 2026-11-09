@@ -174,6 +174,98 @@ private fun NexChatApp() {
         else notice = result.message
     }
 
+    LaunchedEffect(session?.accessToken, userId, page) {
+        val active = session ?: return@LaunchedEffect
+        if (page == "call" || userId.isBlank()) return@LaunchedEffect
+        while (true) {
+            val result = withContext(Dispatchers.IO) {
+                SupabaseChat.loadIncomingCallOffers(active.accessToken, userId)
+            }
+            val offer = result.value.orEmpty().firstOrNull { it.id !in processedCallSignalIds }
+            if (offer != null) {
+                processedCallSignalIds.add(offer.id)
+                activeCallId = offer.callId
+                activeCallChatId = offer.chatId
+                activeCallPeerId = offer.fromUserId
+                activeCallTitle = chats.firstOrNull { it.id == offer.chatId }?.title ?: "Входящий звонок"
+                activeCallVideo = offer.payload.optBoolean("video", false)
+                incomingCall = true
+                callAccepted = false
+                incomingOffer = offer
+                callStatus = if (activeCallVideo) "Входящий видеозвонок" else "Входящий аудиозвонок"
+                page = "call"
+                break
+            }
+            delay(1800)
+        }
+    }
+
+    LaunchedEffect(activeCallId, callAccepted, page) {
+        val active = session
+        val callId = activeCallId
+        val chatId = activeCallChatId
+        val peerId = activeCallPeerId
+        if (page != "call" || !callAccepted || active == null || callId == null || chatId == null || peerId == null) {
+            return@LaunchedEffect
+        }
+        val engine = NexRtcEngine(
+            context = context,
+            sendSignal = { type, payload ->
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        SupabaseChat.sendCallSignal(active.accessToken, callId, chatId, userId, peerId, type, payload)
+                    }
+                    if (!result.success) callStatus = result.message
+                }
+            },
+            onState = { callStatus = it },
+            onRemoteVideo = { remoteVideoTrack = it }
+        )
+        callEngine = engine
+        engine.start(activeCallVideo)
+        val firstOffer = incomingOffer
+        if (incomingCall && firstOffer != null) {
+            engine.handleSignal("offer", firstOffer.payload)
+        } else {
+            engine.createOffer()
+        }
+        val seen = mutableSetOf<String>()
+        firstOffer?.let { seen.add(it.id) }
+        try {
+            while (page == "call" && activeCallId == callId) {
+                val signals = withContext(Dispatchers.IO) {
+                    SupabaseChat.loadCallSignals(active.accessToken, callId)
+                }
+                var ended = false
+                signals.value.orEmpty().forEach { signal ->
+                    if (signal.id !in seen && signal.fromUserId != userId) {
+                        seen.add(signal.id)
+                        if (signal.signalType in setOf("cancel", "reject", "busy", "hangup")) {
+                            callStatus = when (signal.signalType) {
+                                "reject" -> "Собеседник отклонил звонок."
+                                "busy" -> "Собеседник занят."
+                                "cancel" -> "Звонок отменён."
+                                else -> "Собеседник завершил звонок."
+                            }
+                            ended = true
+                        } else {
+                            engine.handleSignal(signal.signalType, signal.payload)
+                        }
+                    }
+                }
+                if (ended) {
+                    delay(1200)
+                    clearActiveCall()
+                    break
+                }
+                delay(800)
+            }
+        } finally {
+            engine.close()
+            if (callEngine === engine) callEngine = null
+        }
+    }
+
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Accent, secondary = Cyan, background = Bg, surface = Panel,
         onBackground = Color.White, onSurface = Color.White
@@ -467,6 +559,50 @@ private fun NexChatApp() {
                                 }
                             },
                             onBack = { page = "home"; notice = "" }
+                        )
+                    }
+                }
+                "call" -> {
+                    val activeId = activeCallId
+                    if (activeId != null) {
+                        CallScreen(
+                            title = activeCallTitle,
+                            video = activeCallVideo,
+                            incoming = incomingCall && !callAccepted,
+                            accepted = callAccepted,
+                            status = callStatus,
+                            remoteVideoTrack = remoteVideoTrack,
+                            eglContext = callEngine?.eglContext,
+                            onAccept = {
+                                callAccepted = true
+                                callStatus = "Подключаемся…"
+                            },
+                            onReject = {
+                                val active = session
+                                val chatId = activeCallChatId
+                                val peerId = activeCallPeerId
+                                if (active != null && chatId != null && peerId != null) {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, "reject")
+                                        }
+                                    }
+                                }
+                                clearActiveCall()
+                            },
+                            onHangup = {
+                                val active = session
+                                val chatId = activeCallChatId
+                                val peerId = activeCallPeerId
+                                if (active != null && chatId != null && peerId != null) {
+                                    scope.launch {
+                                        withContext(Dispatchers.IO) {
+                                            SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, if (incomingCall) "hangup" else "cancel")
+                                        }
+                                    }
+                                }
+                                clearActiveCall()
+                            }
                         )
                     }
                 }
