@@ -1611,6 +1611,21 @@ private fun ChatScreen(
             showVideoRecorder = true
         } else videoMessagePermission.launch(required)
     }
+    fun finishVoiceAndSend() {
+        val finished = recordingFile
+        val stopped = runCatching { recorder?.stop() }.isSuccess
+        runCatching { recorder?.release() }
+        recorder = null
+        recording = false
+        recordingFile = null
+        if (stopped && finished != null && finished.exists() && finished.length() > 1024L) {
+            recordNotice = "Отправляю голосовое сообщение…"
+            onVoiceReady(finished)
+        } else {
+            finished?.delete()
+            recordNotice = "Не удалось завершить запись. Попробуй ещё раз."
+        }
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, enabled = !recording) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
@@ -1725,26 +1740,19 @@ private fun ChatScreen(
             }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
-            IconButton(onClick = {
-                if (!recording) {
-                    microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
-                } else {
-                    val finished = recordingFile
-                    runCatching { recorder?.stop() }
-                    recorder?.release()
-                    recorder = null
-                    recording = false
-                    recordingFile = null
-                    if (finished != null && finished.exists() && finished.length() > 1024L) onVoiceReady(finished)
-                    else {
-                        finished?.delete()
-                        recordNotice = "Запись слишком короткая. Попробуй ещё раз."
-                    }
-                }
-            }) {
-                Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, if (recording) "Остановить и отправить" else "Записать голосовое", tint = if (recording) Color(0xFFFF7777) else Cyan)
+            IconButton(
+                onClick = { if (!recording) microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO) },
+                enabled = !recording && !sendingMessage
+            ) {
+                Icon(Icons.Default.Mic, "Записать голосовое", tint = Cyan)
             }
-            IconButton(onClick = onSend, enabled = !recording && !sendingMessage && draft.isNotBlank()) { Icon(Icons.Default.Send, if (sendingMessage) "Отправка" else "Отправить", tint = if (sendingMessage) Muted else Cyan) }
+            IconButton(
+                onClick = { if (recording) finishVoiceAndSend() else onSend() },
+                enabled = !sendingMessage && (recording || draft.isNotBlank())
+            ) {
+                Icon(Icons.Default.Send, if (recording) "Завершить запись и отправить голосовое" else if (sendingMessage) "Отправка" else "Отправить",
+                    tint = if (sendingMessage) Muted else Cyan)
+            }
         }
     }
     if (showVideoRecorder) {
