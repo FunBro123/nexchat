@@ -562,7 +562,7 @@ private fun NexChatApp() {
                                     try {
                                         val before = messages.size
                                         val older = withContext(Dispatchers.IO) {
-                                            SupabaseChat.loadMessages(active.accessToken, chat.id, before)
+                                            SupabaseChat.loadMessages(active.accessToken, chat.id, before, messages.firstOrNull())
                                         }
                                         if (older.success) {
                                             val page = older.value.orEmpty()
