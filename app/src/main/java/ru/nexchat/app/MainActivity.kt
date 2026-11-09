@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.net.Uri
 import android.content.Intent
 import android.media.MediaRecorder
+import android.media.MediaPlayer
 import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -818,7 +819,9 @@ private fun ChatScreen(
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
             items(messages, key = { it.id }) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
-                    if (message.messageType == "image" && !message.attachmentPath.isNullOrBlank()) {
+                    if (message.messageType == "audio" && !message.attachmentPath.isNullOrBlank()) {
+                        AudioMessageBubble(message, accessToken)
+                    } else if (message.messageType == "image" && !message.attachmentPath.isNullOrBlank()) {
                         val previewUrl by produceState<String?>(initialValue = null, message.attachmentPath, accessToken) {
                             value = withContext(Dispatchers.IO) {
                                 SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value
@@ -876,6 +879,96 @@ private fun ChatScreen(
                 Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, if (recording) "Остановить и отправить" else "Записать голосовое", tint = if (recording) Color(0xFFFF7777) else Cyan)
             }
             IconButton(onClick = onSend, enabled = !recording) { Icon(Icons.Default.Send, "Отправить", tint = Cyan) }
+        }
+    }
+}
+
+@Composable
+private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
+    val scope = rememberCoroutineScope()
+    var player by remember(message.id) { mutableStateOf<MediaPlayer?>(null) }
+    var playing by remember(message.id) { mutableStateOf(false) }
+    var loading by remember(message.id) { mutableStateOf(false) }
+    var error by remember(message.id) { mutableStateOf("") }
+
+    DisposableEffect(message.id) {
+        onDispose {
+            runCatching { player?.release() }
+            player = null
+        }
+    }
+
+    Row(
+        Modifier.widthIn(min = 190.dp, max = 270.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Panel)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(
+            enabled = !loading,
+            onClick = {
+                if (playing) {
+                    runCatching { player?.pause() }
+                    playing = false
+                } else if (player != null) {
+                    runCatching { player?.start() }
+                    playing = true
+                } else {
+                    scope.launch {
+                        loading = true
+                        error = ""
+                        val signed = withContext(Dispatchers.IO) {
+                            SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
+                        }
+                        if (signed.success && !signed.value.isNullOrBlank()) {
+                            runCatching {
+                                val mp = MediaPlayer()
+                                player = mp
+                                mp.setDataSource(signed.value)
+                                mp.setOnPreparedListener {
+                                    loading = false
+                                    playing = true
+                                    it.start()
+                                }
+                                mp.setOnCompletionListener {
+                                    playing = false
+                                    runCatching { it.seekTo(0) }
+                                }
+                                mp.setOnErrorListener { failed, _, _ ->
+                                    loading = false
+                                    playing = false
+                                    error = "Не удалось воспроизвести"
+                                    runCatching { failed.release() }
+                                    player = null
+                                    true
+                                }
+                                mp.prepareAsync()
+                            }.onFailure {
+                                loading = false
+                                playing = false
+                                error = "Ошибка аудио"
+                                runCatching { player?.release() }
+                                player = null
+                            }
+                        } else {
+                            loading = false
+                            error = signed.message.ifBlank { "Не удалось получить аудио" }
+                        }
+                    }
+                }
+            }
+        ) {
+            Text(if (loading) "…" else if (playing) "Ⅱ" else "▶", color = Cyan, fontSize = 21.sp)
+        }
+        Column(Modifier.weight(1f)) {
+            Text("Голосовое сообщение", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(
+                error.ifBlank { if (loading) "Загружаю…" else if (playing) "Воспроизводится" else message.attachmentName ?: "Нажми для прослушивания" },
+                color = if (error.isBlank()) Muted else Color(0xFFFF8888),
+                fontSize = 10.sp,
+                maxLines = 2
+            )
         }
     }
 }
