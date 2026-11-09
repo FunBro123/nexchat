@@ -108,7 +108,7 @@ private fun NexChatApp() {
     var callAccepted by remember { mutableStateOf(false) }
     var incomingOffer by remember { mutableStateOf<NexCallSignal?>(null) }
     var callStatus by remember { mutableStateOf("Подготовка звонка…") }
-    var callStartedAtMillis by remember { mutableLongStateOf(0L) }
+    var callStartedAtMillis by remember { mutableStateOf(0L) }
     var callWasConnected by remember { mutableStateOf(false) }
     var callHistory by remember { mutableStateOf(emptyList<NexCallHistory>()) }
     var chatCallHistory by remember { mutableStateOf(emptyList<NexCallHistory>()) }
@@ -271,6 +271,7 @@ private fun NexChatApp() {
                         } else {
                             if (signal.signalType == "answer") {
                                 callWasConnected = true
+                                callStartedAtMillis = System.currentTimeMillis()
                                 withContext(Dispatchers.IO) {
                                     SupabaseChat.updateCallHistoryStatus(active.accessToken, callId, "ongoing")
                                 }
@@ -495,6 +496,10 @@ private fun NexChatApp() {
                                     SupabaseChat.loadMessages(active.accessToken, chat.id)
                                 }
                                 if (result.success) messages = result.value.orEmpty()
+                                val history = withContext(Dispatchers.IO) {
+                                    SupabaseChat.loadCallHistory(active.accessToken, userId, chat.id)
+                                }
+                                if (history.success) chatCallHistory = history.value.orEmpty()
                                 delay(4000)
                             }
                         }
@@ -620,6 +625,7 @@ private fun NexChatApp() {
                             onAccept = {
                                 callAccepted = true
                                 callWasConnected = true
+                                callStartedAtMillis = System.currentTimeMillis()
                                 callStatus = "Подключаемся…"
                                 val active = session
                                 if (active != null) scope.launch(Dispatchers.IO) {
