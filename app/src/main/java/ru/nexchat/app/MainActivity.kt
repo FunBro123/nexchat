@@ -540,7 +540,7 @@ private fun NexChatApp() {
                                 val result = withContext(Dispatchers.IO) {
                                     SupabaseChat.loadMessages(active.accessToken, chat.id)
                                 }
-                                if (result.success) messages = result.value.orEmpty()
+                                if (result.success) messages = (messages + result.value.orEmpty()).distinctBy { it.id }.sortedBy { it.createdAt }
                                 val history = withContext(Dispatchers.IO) {
                                     SupabaseChat.loadCallHistory(active.accessToken, userId, chat.id)
                                 }
@@ -552,6 +552,19 @@ private fun NexChatApp() {
                             chat = chat, messages = messages, callHistory = chatCallHistory,
                             currentUserId = userId, accessToken = active.accessToken,
                             draft = draft, onDraft = { draft = it },
+                            onLoadOlder = {
+                                scope.launch {
+                                    val before = messages.size
+                                    val older = withContext(Dispatchers.IO) {
+                                        SupabaseChat.loadMessages(active.accessToken, chat.id, before)
+                                    }
+                                    if (older.success) {
+                                        val page = older.value.orEmpty()
+                                        messages = (page + messages).distinctBy { it.id }.sortedBy { it.createdAt }
+                                        if (page.isEmpty()) notice = "Более старых сообщений нет."
+                                    } else notice = older.message
+                                }
+                            },
                             onAudioCall = { startDirectCall(chat, false) },
                             onVideoCall = { startDirectCall(chat, true) },
                             onOpenAttachment = { message ->
@@ -1094,7 +1107,7 @@ private fun ChatScreen(
     currentUserId: String, accessToken: String,
     draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit,
-    onAudioCall: () -> Unit, onVideoCall: () -> Unit, onManage: (() -> Unit)? = null
+    onAudioCall: () -> Unit, onVideoCall: () -> Unit, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var pendingVideoCall by remember { mutableStateOf(false) }
@@ -1183,6 +1196,11 @@ private fun ChatScreen(
             if (callHistory.isNotEmpty()) {
                 item { Text("История звонков", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 items(callHistory.take(10), key = { "call-" + it.callId }) { call -> CallHistoryRow(call, currentUserId) }
+            }
+            item(key = "load-older-messages") {
+                TextButton(onClick = onLoadOlder, modifier = Modifier.fillMaxWidth()) {
+                    Text("Загрузить предыдущие сообщения", color = Cyan, fontSize = 12.sp)
+                }
             }
             items(messages, key = { it.id }) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
