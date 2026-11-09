@@ -377,6 +377,7 @@ private fun NexChatApp() {
         val callId = activeCallId
         val chatId = activeCallChatId
         val peerId = activeCallPeerId
+        val callAttemptStartedAt = System.currentTimeMillis()
         if (page != "call" || !callAccepted || active == null || callId == null || chatId == null || peerId == null) {
             return@LaunchedEffect
         }
@@ -450,8 +451,7 @@ private fun NexChatApp() {
                     }
                 }
                 if (!ended && !callWasConnected &&
-                    System.currentTimeMillis() - callStartedAtMillis.coerceAtLeast(0L) > 45_000L &&
-                    callStartedAtMillis > 0L
+                    System.currentTimeMillis() - callAttemptStartedAt > 45_000L
                 ) {
                     callStatus = "Нет ответа. Звонок завершён."
                     withContext(Dispatchers.IO) {
