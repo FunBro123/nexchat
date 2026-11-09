@@ -297,8 +297,9 @@ object SupabaseChat {
             val safeName = fileName.substringAfterLast('/')
                 .replace(Regex("[^A-Za-z0-9._-]"), "_").take(90).ifBlank { "attachment" }
             val objectPath = "$chatId/$userId/${UUID.randomUUID()}-$safeName"
-            val projectId = BuildConfig.SUPABASE_URL.substringAfter("https://").substringBefore(".")
-            val url = URL("https://$projectId.storage.supabase.co/storage/v1/object/chat-media/" +
+            // Use the project's canonical Supabase URL, matching the REST and signed-URL
+            // endpoints used elsewhere in the app.
+            val url = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/chat-media/" +
                 objectPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") })
             val connection = url.openConnection() as HttpURLConnection
             try {
