@@ -710,7 +710,7 @@ private fun NexChatApp() {
                                         notice = if (originalMime.startsWith("video/")) "Оптимизирую видео…" else "Загружаю вложение…"
                                         val input: java.io.InputStream
                                         if (originalMime.startsWith("video/")) {
-                                            val optimized = withContext(Dispatchers.IO) { compressVideoForChat(context, uri) }
+                                            val optimized = withContext(Dispatchers.Main) { compressVideoForChat(context, uri) }
                                             optimizedFile = optimized
                                             uploadName = fileName.substringBeforeLast('.', fileName) + ".mp4"
                                             uploadMime = "video/mp4"
