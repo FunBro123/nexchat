@@ -3,6 +3,8 @@ package ru.nexchat.app
 import android.os.Bundle
 import android.net.Uri
 import android.content.Intent
+import android.media.MediaRecorder
+import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -16,6 +18,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AttachFile
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Person
@@ -731,8 +735,41 @@ private fun GroupManageScreen(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, currentUserId: String, accessToken: String,
     draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
-    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onManage: (() -> Unit)? = null
+    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit, onManage: (() -> Unit)? = null
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+    var recording by remember { mutableStateOf(false) }
+    var recordNotice by remember { mutableStateOf("") }
+    val microphonePermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val file = File(context.cacheDir, "voice_" + System.currentTimeMillis() + ".m4a")
+            runCatching {
+                val newRecorder = MediaRecorder().apply {
+                    setAudioSource(MediaRecorder.AudioSource.MIC)
+                    setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    setAudioEncodingBitRate(96000)
+                    setAudioSamplingRate(44100)
+                    setOutputFile(file.absolutePath)
+                    prepare()
+                    start()
+                }
+                recorder = newRecorder
+                recordingFile = file
+                recording = true
+                recordNotice = "Идёт запись… Нажми Стоп для отправки."
+            }.onFailure {
+                recorder?.release()
+                recorder = null
+                recording = false
+                recordNotice = "Не удалось начать запись."
+            }
+        } else recordNotice = "Разреши доступ к микрофону, чтобы записать голосовое сообщение."
+    }
     val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) onAttach(uri) }
@@ -784,10 +821,30 @@ private fun ChatScreen(
                 }
             }
         }
+        if (recordNotice.isNotBlank()) Text(recordNotice, color = if (recording) Color(0xFFFFC477) else Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Panel).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { attachmentPicker.launch("*/*") }) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
-            OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp))
-            IconButton(onClick = onSend) { Icon(Icons.Default.Send, "Отправить", tint = Cyan) }
+            IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
+            OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
+            IconButton(onClick = {
+                if (!recording) {
+                    microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO)
+                } else {
+                    val finished = recordingFile
+                    runCatching { recorder?.stop() }
+                    recorder?.release()
+                    recorder = null
+                    recording = false
+                    recordingFile = null
+                    if (finished != null && finished.exists() && finished.length() > 1024L) onVoiceReady(finished)
+                    else {
+                        finished?.delete()
+                        recordNotice = "Запись слишком короткая. Попробуй ещё раз."
+                    }
+                }
+            }) {
+                Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, if (recording) "Остановить и отправить" else "Записать голосовое", tint = if (recording) Color(0xFFFF7777) else Cyan)
+            }
+            IconButton(onClick = onSend, enabled = !recording) { Icon(Icons.Default.Send, "Отправить", tint = Cyan) }
         }
     }
 }
