@@ -150,7 +150,12 @@ private fun NexChatApp() {
                     notice = me.message.ifBlank { "Не удалось восстановить вход. Войди ещё раз." }
                 }
             } else {
-                notice = refreshed.message.ifBlank { "Сессия истекла. Войди ещё раз." }
+                if (refreshed.sessionExpired) {
+                    withContext(Dispatchers.IO) { SessionStore.clear(context) }
+                    notice = "Сессия завершена. Войди ещё раз."
+                } else {
+                    notice = refreshed.message.ifBlank { "Не удалось восстановить вход. Проверь интернет и попробуй снова." }
+                }
             }
             busy = false
         }
@@ -787,7 +792,11 @@ private fun NexChatApp() {
                         }
                     },
                     onLogout = {
+                        val tokenToRevoke = session?.accessToken
                         SessionStore.clear(context)
+                        if (!tokenToRevoke.isNullOrBlank()) {
+                            scope.launch(Dispatchers.IO) { SupabaseAuth.signOut(tokenToRevoke) }
+                        }
                         session = null
                         userId = ""
                         chats = emptyList()
