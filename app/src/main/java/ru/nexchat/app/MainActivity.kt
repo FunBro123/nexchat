@@ -1057,6 +1057,7 @@ private fun NexChatApp() {
                              groupParticipants = groupCallParticipants,
                              groupPeerStates = groupPeerStates.toMap(),
                              groupMemberNames = groupMemberNames.toMap(),
+                             groupRemoteTracks = groupRemoteTracks.toMap(),
                             remoteVideoTrack = remoteVideoTrack,
                             eglContext = if (activeGroupCall) groupCallEngine?.eglContext else callEngine?.eglContext,
                             microphoneEnabled = callMicrophoneEnabled,
@@ -2131,6 +2132,7 @@ private fun CallScreen(
     groupParticipants: List<NexGroupCallParticipant>,
     groupPeerStates: Map<String, String>,
     groupMemberNames: Map<String, String>,
+    groupRemoteTracks: Map<String, VideoTrack>,
     incoming: Boolean,
     accepted: Boolean,
     status: String,
@@ -2171,21 +2173,24 @@ private fun CallScreen(
                             "left" -> "Покинул звонок"
                             else -> participant.status
                         }
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Cyan))), contentAlignment = Alignment.Center) {
-                                Text((groupMemberNames[participant.userId] ?: participant.userId).take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Cyan))), contentAlignment = Alignment.Center) {
+                                    Text((groupMemberNames[participant.userId] ?: participant.userId).take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                                }
+                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                    Text(if (isSelf) "Вы" else groupMemberNames[participant.userId] ?: "Участник ${participant.userId.take(6)}", color = Color.White, fontWeight = FontWeight.Medium)
+                                    Text(state, color = Muted, fontSize = 11.sp)
+                                }
+                                Icon(Icons.Default.Circle, null, tint = if (state == "Подключён" || state == "Вы в звонке") Green else Muted, modifier = Modifier.size(9.dp))
                             }
-                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                Text(if (isSelf) "Вы" else groupMemberNames[participant.userId] ?: "Участник ${participant.userId.take(6)}", color = Color.White, fontWeight = FontWeight.Medium)
-                                Text(state, color = Muted, fontSize = 11.sp)
+                            val participantTrack = groupRemoteTracks[participant.userId]
+                            if (video && participantTrack != null && eglContext != null) {
+                                Box(Modifier.fillMaxWidth().height(170.dp).padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Bg)) {
+                                    RemoteVideoSurface(participantTrack, eglContext, Modifier.fillMaxSize())
+                                }
                             }
-                            Icon(Icons.Default.Circle, null, tint = if (state == "Подключён" || state == "Вы в звонке") Green else Muted, modifier = Modifier.size(9.dp))
                         }
-                    }
-                }
-                if (video && remoteVideoTrack != null && eglContext != null) {
-                    Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(Panel)) {
-                        RemoteVideoSurface(remoteVideoTrack, eglContext, Modifier.fillMaxSize())
                     }
                 }
             }
