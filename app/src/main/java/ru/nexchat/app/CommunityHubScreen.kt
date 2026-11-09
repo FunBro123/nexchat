@@ -109,11 +109,11 @@ fun CommunityHubScreen(
         when (screen) {
             "directory" -> {
                 OutlinedTextField(
-                    value = newName, onValueChange = { newName = it.take(60) },
+                    value = newName, onValueChange = { newName = it.take(80) },
                     label = { Text("Название сообщества") }, singleLine = true, modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
-                    value = newDescription, onValueChange = { newDescription = it.take(500) },
+                    value = newDescription, onValueChange = { newDescription = it.take(2000) },
                     label = { Text("Описание") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     minLines = 2, maxLines = 3
                 )
@@ -241,7 +241,7 @@ fun CommunityHubScreen(
                         }) { Text("Изменить") }
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Приглашение на 7 дней · до 25 вступлений", color = CommunityMuted,
+                        Text("Приглашение на 365 дней · до 500 вступлений", color = CommunityMuted,
                             fontSize = 10.sp, modifier = Modifier.weight(1f))
                         TextButton(enabled = !busy, onClick = {
                             busy = true; generatedInvite = ""
@@ -258,9 +258,9 @@ fun CommunityHubScreen(
                     if (generatedInvite.isNotBlank()) {
                         Text("Код: $generatedInvite", color = CommunityAccent, fontSize = 12.sp)
                     }
-                    OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(40) },
+                    OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(80) },
                         label = { Text("Название канала") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(value = channelDescription, onValueChange = { channelDescription = it.take(300) },
+                    OutlinedTextField(value = channelDescription, onValueChange = { channelDescription = it.take(1000) },
                         label = { Text("Описание канала") }, singleLine = true,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp))
                     Button(onClick = {
@@ -364,7 +364,7 @@ fun CommunityHubScreen(
                     }
                 }
                 Row(Modifier.fillMaxWidth().background(Color(0xFF080F1C)).padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(value = draft, onValueChange = { draft = it.take(4000) },
+                    OutlinedTextField(value = draft, onValueChange = { draft = it.take(10000) },
                         modifier = Modifier.weight(1f), placeholder = { Text("Сообщение в канал…") }, maxLines = 4)
                     IconButton(enabled = draft.isNotBlank() && !busy, onClick = {
                         val text = draft.trim()
