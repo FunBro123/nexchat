@@ -449,10 +449,20 @@ object SupabaseChat {
     }
     fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String): ChatApiResult<NexMessage> {
         return try {
+        val cleanMessage = message.trim()
+        if (cleanMessage.isEmpty()) {
+            return ChatApiResult(false, message = "Нельзя отправить пустое сообщение.")
+        }
+        if (cleanMessage.length > 4000) {
+            return ChatApiResult(false, message = "Сообщение слишком длинное. Максимум — 4000 символов.")
+        }
+        if (chatId.isBlank() || senderId.isBlank()) {
+            return ChatApiResult(false, message = "Не удалось определить чат или отправителя.")
+        }
         val body = JSONObject()
             .put("chat_id", chatId)
             .put("sender_id", senderId)
-            .put("body", message.trim())
+            .put("body", cleanMessage)
             .put("message_type", "text")
             .toString()
         val (code, raw) = request("POST", "/rest/v1/messages", accessToken, body, "return=representation")
