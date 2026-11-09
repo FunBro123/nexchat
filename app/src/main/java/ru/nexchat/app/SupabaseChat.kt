@@ -361,6 +361,34 @@ object SupabaseChat {
         }
     }
 
+    fun deleteMessage(accessToken: String, chatId: String, message: NexMessage): ChatApiResult<Boolean> {
+        return try {
+            val id = URLEncoder.encode(message.id, "UTF-8")
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val (code, raw) = request(
+                "DELETE",
+                "/rest/v1/messages?id=eq.$id&chat_id=eq.$chat",
+                accessToken,
+                prefer = "return=representation"
+            )
+            if (code !in 200..299) {
+                ChatApiResult(false, message = errorMessage(code, raw))
+            } else {
+                // Storage cleanup is best-effort; the message row deletion is authoritative.
+                val objectPath = message.attachmentPath
+                if (!objectPath.isNullOrBlank()) {
+                    runCatching {
+                        val encoded = objectPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+                        request("DELETE", "/storage/v1/object/chat-media/$encoded", accessToken)
+                    }
+                }
+                ChatApiResult(true, true)
+            }
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось удалить сообщение. Проверь подключение.")
+        }
+    }
+
     fun sendAttachment(
         accessToken: String, chatId: String, senderId: String, path: String,
         fileName: String, mimeType: String, size: Long
