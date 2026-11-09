@@ -661,6 +661,19 @@ private fun NexChatApp() {
                             },
                             onAudioCall = { startDirectCall(chat, false) },
                             onVideoCall = { startDirectCall(chat, true) },
+                            onDeleteMessage = { message ->
+                                scope.launch {
+                                    val deleted = withContext(Dispatchers.IO) {
+                                        SupabaseChat.deleteMessage(active.accessToken, chat.id, message)
+                                    }
+                                    if (deleted.success) {
+                                        messages = messages.filterNot { it.id == message.id }
+                                        notice = "Сообщение удалено."
+                                    } else {
+                                        notice = deleted.message.ifBlank { "Не удалось удалить сообщение." }
+                                    }
+                                }
+                            },
                             onOpenAttachment = { message ->
                                 val objectPath = message.attachmentPath
                                 if (objectPath.isNullOrBlank()) notice = "У этого сообщения нет файла."
@@ -1527,7 +1540,7 @@ private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String,
     draft: String, onDraft: (String) -> Unit, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
-    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit,
+    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1668,7 +1681,7 @@ private fun ChatScreen(
                 }
             }
             items(messages, key = { it.id }) { message ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
                     if (message.messageType == "audio" && !message.attachmentPath.isNullOrBlank()) {
                         AudioMessageBubble(message, accessToken)
                     } else if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank()) {
@@ -1706,6 +1719,11 @@ private fun ChatScreen(
                                 .background(if (message.senderId == currentUserId) Brush.horizontalGradient(listOf(Accent, Color(0xFF344A8A))) else Brush.horizontalGradient(listOf(Panel, Panel)))
                                 .padding(13.dp)
                         )
+                    }
+                    if (message.senderId == currentUserId) {
+                        TextButton(onClick = { onDeleteMessage(message) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
+                            Text("Удалить", color = Color(0xFFFF9292), fontSize = 10.sp)
+                        }
                     }
                 }
             }
@@ -2011,21 +2029,27 @@ private fun FileAttachmentBubble(
 @Composable
 private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val signedUrl by produceState<String?>(null, message.attachmentPath, accessToken) {
-        value = withContext(Dispatchers.IO) { SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value }
+    val signedResult by produceState<ChatApiResult<String>?>(null, message.attachmentPath, accessToken) {
+        value = withContext(Dispatchers.IO) {
+            SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
+        }
     }
+    val signedUrl = signedResult?.value
     var showPlayer by remember(message.id) { mutableStateOf(false) }
     var failed by remember(message.id) { mutableStateOf(false) }
     val player = remember(message.id, signedUrl) {
         if (signedUrl.isNullOrBlank()) null else runCatching {
             androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
-                setMediaItem(androidx.media3.common.MediaItem.fromUri(signedUrl!!))
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(signedUrl))
                 addListener(object : androidx.media3.common.Player.Listener {
                     override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = true }
                 })
                 prepare()
             }
         }.getOrNull()
+    }
+    LaunchedEffect(showPlayer, player) {
+        if (showPlayer) player?.play() else player?.pause()
     }
     DisposableEffect(player) { onDispose { runCatching { player?.release() } } }
     Column(Modifier.width(190.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -2055,13 +2079,20 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
             }
         }
         Text(
-            if (failed) "Не удалось загрузить видео" else if (player == null) "Загружаю видео…" else "Видеосообщение",
-            color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
+            when {
+                failed -> "Ошибка воспроизведения видео"
+                signedResult == null -> "Получаю видео…"
+                signedUrl.isNullOrBlank() -> signedResult?.message ?: "Видео недоступно"
+                player == null -> "Не удалось открыть видео"
+                else -> "Нажми, чтобы посмотреть"
+            },
+            color = if (failed || (signedResult != null && signedUrl.isNullOrBlank())) Color(0xFFFF9292) else Muted,
+            fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp), maxLines = 2
         )
     }
     if (showPlayer && player != null) {
         androidx.compose.ui.window.Dialog(
-            onDismissRequest = { player.pause(); showPlayer = false },
+            onDismissRequest = { showPlayer = false },
             properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
         ) {
             Column(
@@ -2072,12 +2103,12 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text(message.attachmentName ?: "Видеосообщение", color = Color.White,
                         modifier = Modifier.weight(1f), maxLines = 1)
-                    TextButton(onClick = { player.pause(); showPlayer = false }) {
+                    TextButton(onClick = { showPlayer = false }) {
                         Text("Закрыть", color = Cyan)
                     }
                 }
                 AndroidView(
-                    modifier = Modifier.size(280.dp).clip(CircleShape).background(Color.Black),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(CircleShape).background(Color.Black),
                     factory = { viewContext ->
                         androidx.media3.ui.PlayerView(viewContext).apply {
                             this.player = player
@@ -2087,12 +2118,13 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
                     },
                     update = { it.player = player }
                 )
-                Text("Круглое видеосообщение", color = Muted, fontSize = 11.sp,
+                Text("Видеосообщение", color = Muted, fontSize = 11.sp,
                     modifier = Modifier.padding(top = 10.dp))
             }
         }
     }
 }
+
 @Composable
 private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
     val scope = rememberCoroutineScope()
