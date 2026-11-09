@@ -474,8 +474,8 @@ private fun NexChatApp() {
                     query = searchText, onQuery = { searchText = it },
                     users = foundUsers, message = searchNotice, busy = searchBusy,
                     onSearch = {
-                        if (searchText.trim().length < 3) {
-                            searchNotice = "Введи минимум 3 символа."
+                        if (searchText.trim().isEmpty()) {
+                            searchNotice = "Введи имя или ник для поиска."
                         } else {
                             searchBusy = true
                             searchNotice = ""
@@ -646,7 +646,7 @@ private fun NexChatApp() {
                                                     if (count < 0) break
                                                     total += count
                                                     if (total > 20 * 1024 * 1024) {
-                                                        throw IllegalArgumentException("Файл больше 20 МБ.")
+                                                        throw IllegalArgumentException("Файл больше 20 МБ: это ограничение защищает память телефона.")
                                                     }
                                                     output.write(buffer, 0, count)
                                                 }
@@ -1044,7 +1044,7 @@ private fun ProfileScreen(
         Text("JPG, PNG или WebP · до 5 МБ", color = Muted, fontSize = 11.sp)
         InfoCard("Электронная почта", email)
         OutlinedTextField(
-            value = displayName, onValueChange = { onDisplayName(it.take(40)) },
+            value = displayName, onValueChange = { onDisplayName(it.take(80)) },
             modifier = Modifier.fillMaxWidth(), label = { Text("Отображаемое имя") },
             supportingText = { Text("${displayName.length}/40 символов") },
             singleLine = true, enabled = !busy
@@ -1062,7 +1062,7 @@ private fun ProfileScreen(
             Text(notice, color = if (notice == "Профиль сохранён.") Green else Color(0xFFFFC477), fontSize = 12.sp)
         }
         val profileValid = username.matches(Regex("^[A-Za-z0-9_]{3,24}$")) &&
-            displayName.isNotBlank() && displayName.length <= 40
+            displayName.isNotBlank() && displayName.length <= 80
         GradientButton(
             if (busy) "Подожди…" else "Сохранить профиль",
             !busy && profileValid,
@@ -1288,7 +1288,7 @@ private fun ChatScreen(
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
             if (callHistory.isNotEmpty()) {
                 item { Text("История звонков", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
-                items(callHistory.take(10), key = { "call-" + it.callId }) { call -> CallHistoryRow(call, currentUserId) }
+                items(callHistory, key = { "call-" + it.callId }) { call -> CallHistoryRow(call, currentUserId) }
             }
             item(key = "load-older-messages") {
                 TextButton(
