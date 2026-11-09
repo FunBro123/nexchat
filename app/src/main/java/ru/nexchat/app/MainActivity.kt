@@ -2583,7 +2583,7 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                 }
                             } else {
                                 loading = false
-                                error = signed.message.ifBlank { "Не удалось получить аудио" }
+                                error = "Не удалось получить аудио"
                             }
                         }
                     }
