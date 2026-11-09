@@ -424,12 +424,19 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось загрузить список чатов.")
         }
     }
-    fun loadMessages(accessToken: String, chatId: String, offset: Int = 0): ChatApiResult<List<NexMessage>> {
+    fun loadMessages(accessToken: String, chatId: String, offset: Int = 0, beforeMessage: NexMessage? = null): ChatApiResult<List<NexMessage>> {
         return try {
         val id = URLEncoder.encode(chatId, "UTF-8")
-        // Загружаем страницу сообщений от новых к старым; UI разворачивает её для чтения.
+        // Для старых страниц используем курсор по дате и ID: новые сообщения не сдвигают границу выборки.
         val safeOffset = offset.coerceAtLeast(0)
-        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&chat_id=eq.$id&order=created_at.desc,id.desc&limit=100&offset=$safeOffset"
+        val cursorFilter = beforeMessage?.let { message ->
+            val timestamp = message.createdAt
+            val messageId = message.id
+            val expression = "or=(created_at.lt.$timestamp,and(created_at.eq.$timestamp,id.lt.$messageId))"
+            "&" + URLEncoder.encode(expression.substringBefore("="), "UTF-8") + "=" + URLEncoder.encode(expression.substringAfter("="), "UTF-8")
+        }.orEmpty()
+        val offsetFilter = if (beforeMessage == null) "&offset=$safeOffset" else ""
+        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&chat_id=eq.$id$cursorFilter&order=created_at.desc,id.desc&limit=100$offsetFilter"
         val (code, raw) = request("GET", path, accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val array = JSONArray(raw)
