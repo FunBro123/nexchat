@@ -27,6 +27,9 @@ jobs:
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          NEXCHAT_TURN_URLS: ${{ secrets.NEXCHAT_TURN_URLS }}
+          NEXCHAT_TURN_USERNAME: ${{ secrets.NEXCHAT_TURN_USERNAME }}
+          NEXCHAT_TURN_CREDENTIAL: ${{ secrets.NEXCHAT_TURN_CREDENTIAL }}
         run: gradle assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
