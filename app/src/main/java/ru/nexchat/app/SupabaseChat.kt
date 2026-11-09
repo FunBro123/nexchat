@@ -11,6 +11,7 @@ data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
 data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
+data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
 data class NexMessage(
     val id: String,
     val chatId: String,
@@ -408,6 +409,66 @@ object SupabaseChat {
         ))
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось отправить сообщение. Проверь интернет.")
+        }
+    }
+
+    fun findCallPeer(accessToken: String, chatId: String, currentUserId: String): ChatApiResult<String> {
+        return try {
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val user = URLEncoder.encode(currentUserId, "UTF-8")
+            val path = "/rest/v1/chat_members?select=user_id&chat_id=eq.$chat&user_id=neq.$user&limit=1"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val peer = JSONArray(raw).optJSONObject(0)?.optString("user_id").orEmpty()
+            if (peer.isBlank()) ChatApiResult(false, message = "В этом чате не найден собеседник для звонка.")
+            else ChatApiResult(true, peer)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось определить собеседника.")
+        }
+    }
+
+    fun sendCallSignal(
+        accessToken: String, callId: String, chatId: String,
+        fromUserId: String, toUserId: String, signalType: String,
+        payload: JSONObject = JSONObject()
+    ): ChatApiResult<String> {
+        return try {
+            val body = JSONObject()
+                .put("call_id", callId).put("chat_id", chatId)
+                .put("from_user_id", fromUserId).put("to_user_id", toUserId)
+                .put("signal_type", signalType).put("payload", payload)
+                .toString()
+            val (code, raw) = request("POST", "/rest/v1/call_signals", accessToken, body, "return=representation")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else {
+                val id = JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
+                if (id.isBlank()) ChatApiResult(false, message = "Сервер не подтвердил сигнал звонка.")
+                else ChatApiResult(true, id)
+            }
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось отправить сигнал звонка.")
+        }
+    }
+
+    fun loadCallSignals(accessToken: String, callId: String): ChatApiResult<List<NexCallSignal>> {
+        return try {
+            val id = URLEncoder.encode(callId, "UTF-8")
+            val path = "/rest/v1/call_signals?select=id,call_id,chat_id,from_user_id,to_user_id,signal_type,payload,created_at&call_id=eq.$id&order=created_at.asc&limit=100"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val signals = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexCallSignal(
+                    item.optString("id"), item.optString("call_id"), item.optString("chat_id"),
+                    item.optString("from_user_id"), item.optString("to_user_id"),
+                    item.optString("signal_type"), item.optJSONObject("payload") ?: JSONObject(),
+                    item.optString("created_at")
+                )
+            }
+            ChatApiResult(true, signals)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось получить сигналы звонка.")
         }
     }
 
