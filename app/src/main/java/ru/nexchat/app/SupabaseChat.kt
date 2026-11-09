@@ -9,6 +9,7 @@ import java.net.URLEncoder
 data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
 data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String)
+data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexMessage(
     val id: String,
     val chatId: String,
@@ -214,6 +215,33 @@ object SupabaseChat {
             else ChatApiResult(true, true)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось добавить участника.")
+        }
+    }
+
+    fun listGroupMembers(accessToken: String, chatId: String): ChatApiResult<List<NexGroupMember>> {
+        return try {
+            val body = JSONObject().put("p_chat_id", chatId).toString()
+            val (code, raw) = request("POST", "/rest/v1/rpc/list_group_members", accessToken, body)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val members = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexGroupMember(item.optString("user_id"), item.optString("username"), item.optString("display_name"), item.optString("role") == "admin")
+            }
+            ChatApiResult(true, members)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить участников группы.")
+        }
+    }
+
+    fun removeGroupMember(accessToken: String, chatId: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("p_chat_id", chatId).put("p_user_id", userId).toString()
+            val (code, raw) = request("POST", "/rest/v1/rpc/remove_group_member", accessToken, body)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось удалить участника.")
         }
     }
 
