@@ -305,7 +305,7 @@ private fun NexChatApp() {
                             }
                         }
                         ChatScreen(
-                            chat = chat, messages = messages, currentUserId = userId,
+                            chat = chat, messages = messages, currentUserId = userId, accessToken = active.accessToken,
                             draft = draft, onDraft = { draft = it },
                             onOpenAttachment = { message ->
                                 val objectPath = message.attachmentPath
@@ -729,7 +729,7 @@ private fun GroupManageScreen(
 
 @Composable
 private fun ChatScreen(
-    chat: NexChat, messages: List<NexMessage>, currentUserId: String,
+    chat: NexChat, messages: List<NexMessage>, currentUserId: String, accessToken: String,
     draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onManage: (() -> Unit)? = null
 ) {
@@ -750,15 +750,37 @@ private fun ChatScreen(
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
             items(messages, key = { it.id }) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
-                    Text(
-                        if (message.attachmentPath != null) "📎 ${message.attachmentName ?: message.body} · открыть" else message.body,
-                        color = Color.White, fontSize = 14.sp,
-                        modifier = Modifier.widthIn(max = 290.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .clickable(enabled = message.attachmentPath != null) { onOpenAttachment(message) }
-                            .background(if (message.senderId == currentUserId) Brush.horizontalGradient(listOf(Accent, Color(0xFF344A8A))) else Brush.horizontalGradient(listOf(Panel, Panel)))
-                            .padding(13.dp)
-                    )
+                    if (message.messageType == "image" && !message.attachmentPath.isNullOrBlank()) {
+                        val previewUrl by produceState<String?>(initialValue = null, message.attachmentPath, accessToken) {
+                            value = withContext(Dispatchers.IO) {
+                                SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value
+                            }
+                        }
+                        Column(
+                            Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(16.dp))
+                                .background(if (message.senderId == currentUserId) Color(0xFF253B70) else Panel)
+                                .clickable { onOpenAttachment(message) }.padding(8.dp)
+                        ) {
+                            if (previewUrl != null) {
+                                AsyncImage(model = previewUrl, contentDescription = message.attachmentName ?: "Изображение",
+                                    modifier = Modifier.fillMaxWidth().heightIn(max = 220.dp).clip(RoundedCornerShape(12.dp)))
+                            } else {
+                                Text("Загружаю изображение…", color = Muted, modifier = Modifier.padding(12.dp))
+                            }
+                            Text(message.attachmentName ?: "Изображение", color = Color.White, fontSize = 11.sp,
+                                modifier = Modifier.padding(top = 6.dp))
+                        }
+                    } else {
+                        Text(
+                            if (message.attachmentPath != null) "📎 ${message.attachmentName ?: message.body} · открыть" else message.body,
+                            color = Color.White, fontSize = 14.sp,
+                            modifier = Modifier.widthIn(max = 290.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable(enabled = message.attachmentPath != null) { onOpenAttachment(message) }
+                                .background(if (message.senderId == currentUserId) Brush.horizontalGradient(listOf(Accent, Color(0xFF344A8A))) else Brush.horizontalGradient(listOf(Panel, Panel)))
+                                .padding(13.dp)
+                        )
+                    }
                 }
             }
         }
