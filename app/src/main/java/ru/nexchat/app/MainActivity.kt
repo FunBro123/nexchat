@@ -2,6 +2,7 @@ package ru.nexchat.app
 
 import android.os.Bundle
 import android.net.Uri
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -306,6 +307,17 @@ private fun NexChatApp() {
                         ChatScreen(
                             chat = chat, messages = messages, currentUserId = userId,
                             draft = draft, onDraft = { draft = it },
+                            onOpenAttachment = { message ->
+                                val objectPath = message.attachmentPath
+                                if (objectPath.isNullOrBlank()) notice = "У этого сообщения нет файла."
+                                else scope.launch {
+                                    val signed = withContext(Dispatchers.IO) { SupabaseChat.createChatMediaSignedUrl(active.accessToken, objectPath) }
+                                    if (signed.success && !signed.value.isNullOrBlank()) {
+                                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(signed.value))) }
+                                            .onFailure { notice = "Не удалось открыть вложение на устройстве." }
+                                    } else notice = signed.message
+                                }
+                            },
                             onAttach = { uri ->
                                 val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
                                 val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.take(100) ?: "attachment"
@@ -719,7 +731,7 @@ private fun GroupManageScreen(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, currentUserId: String,
     draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
-    onAttach: (Uri) -> Unit, onManage: (() -> Unit)? = null
+    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onManage: (() -> Unit)? = null
 ) {
     val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
@@ -739,9 +751,11 @@ private fun ChatScreen(
             items(messages, key = { it.id }) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
                     Text(
-                        message.body, color = Color.White, fontSize = 14.sp,
+                        if (message.attachmentPath != null) "📎 ${message.attachmentName ?: message.body} · открыть" else message.body,
+                        color = Color.White, fontSize = 14.sp,
                         modifier = Modifier.widthIn(max = 290.dp)
                             .clip(RoundedCornerShape(18.dp))
+                            .clickable(enabled = message.attachmentPath != null) { onOpenAttachment(message) }
                             .background(if (message.senderId == currentUserId) Brush.horizontalGradient(listOf(Accent, Color(0xFF344A8A))) else Brush.horizontalGradient(listOf(Panel, Panel)))
                             .padding(13.dp)
                     )
