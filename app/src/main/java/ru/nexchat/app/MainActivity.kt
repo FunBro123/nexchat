@@ -1321,6 +1321,19 @@ private fun ChatScreen(
             recordNotice = "Разреши доступ к камере и микрофону, чтобы записать видеосообщение."
         }
     }
+    fun launchCircleVideo() {
+        pendingCircleVideo = false
+        val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
+            putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 15)
+            putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
+            putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 45L * 1024L * 1024L)
+        }
+        if (intent.resolveActivity(context.packageManager) != null) {
+            circleVideoLauncher.launch(intent)
+        } else {
+            recordNotice = "На устройстве не найдено приложение камеры."
+        }
+    }
     fun requestCircleVideo() {
         pendingCircleVideo = true
         val required = arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
