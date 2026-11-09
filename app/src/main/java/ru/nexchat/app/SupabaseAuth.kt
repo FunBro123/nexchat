@@ -4,26 +4,34 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-data class AuthCallResult(val success: Boolean, val message: String)
+data class AuthSession(val accessToken: String, val refreshToken: String, val email: String)
+data class AuthCallResult(val success: Boolean, val message: String, val session: AuthSession? = null)
 
 object SupabaseAuth {
     private fun configError(): String? {
         if (BuildConfig.SUPABASE_URL.isBlank() || BuildConfig.SUPABASE_ANON_KEY.isBlank()) {
-            return "Сначала нужно указать SUPABASE_URL и SUPABASE_ANON_KEY в настройках сборки."
+            return "Не настроены параметры Supabase в GitHub Actions."
         }
-        if (!BuildConfig.SUPABASE_URL.startsWith("https://")) return "Адрес Supabase должен начинаться с https://."
+        if (!BuildConfig.SUPABASE_URL.startsWith("https://")) return "Неверный адрес Supabase."
         return null
     }
 
-    fun requestSmsCode(phone: String): AuthCallResult {
+    fun signUp(email: String, password: String): AuthCallResult {
         configError()?.let { return AuthCallResult(false, it) }
-        return post("/auth/v1/otp", JSONObject().put("phone", phone).put("create_user", true))
+        val result = post("/auth/v1/signup", JSONObject().put("email", email).put("password", password))
+        if (!result.success) return result
+        return if (result.session != null) result.copy(message = "Аккаунт создан. Вход выполнен.")
+        else AuthCallResult(true, "Аккаунт создан. Проверь почту и подтверди адрес, затем войди.")
     }
 
-    fun verifySmsCode(phone: String, code: String): AuthCallResult {
+    fun signIn(email: String, password: String): AuthCallResult {
         configError()?.let { return AuthCallResult(false, it) }
-        val result = post("/auth/v1/verify", JSONObject().put("type", "sms").put("phone", phone).put("token", code))
-        return if (result.success) AuthCallResult(true, "Номер подтверждён. Вход выполнен.") else result
+        return post("/auth/v1/token?grant_type=password", JSONObject().put("email", email).put("password", password))
+    }
+
+    fun refresh(refreshToken: String): AuthCallResult {
+        configError()?.let { return AuthCallResult(false, it) }
+        return post("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refreshToken))
     }
 
     private fun post(path: String, body: JSONObject): AuthCallResult {
@@ -42,24 +50,30 @@ object SupabaseAuth {
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (status in 200..299) AuthCallResult(true, "Запрос успешно обработан.")
-            else {
-                val json = runCatching { JSONObject(raw) }.getOrNull()
+            val json = runCatching { JSONObject(raw) }.getOrNull()
+            if (status in 200..299 && json != null) {
+                val access = json.optString("access_token")
+                val refresh = json.optString("refresh_token")
+                val email = json.optJSONObject("user")?.optString("email").orEmpty()
+                val session = if (access.isNotBlank() && refresh.isNotBlank()) AuthSession(access, refresh, email) else null
+                AuthCallResult(true, "Запрос выполнен.", session)
+            } else {
                 val detail = json?.optString("msg")?.takeIf { it.isNotBlank() }
                     ?: json?.optString("message")?.takeIf { it.isNotBlank() }
                     ?: json?.optString("error_description")?.takeIf { it.isNotBlank() }
-                val message = when (status) {
-                    429 -> "Слишком много запросов. Подожди перед повторной попыткой."
-                    400, 422 -> detail ?: "Проверь номер и настройки SMS в Supabase."
-                    in 500..599 -> "Сервис авторизации временно недоступен."
-                    else -> detail ?: "Не удалось выполнить запрос (код $status)."
+                val message = when {
+                    status == 400 && detail?.contains("Email not confirmed", true) == true -> "Сначала подтверди адрес по письму из почты."
+                    status == 400 || status == 422 -> detail ?: "Проверь почту, пароль и настройки Supabase."
+                    status == 429 -> "Слишком много попыток. Подожди немного."
+                    status in 500..599 -> "Сервис авторизации временно недоступен."
+                    else -> detail ?: "Ошибка авторизации (код $status)."
                 }
                 AuthCallResult(false, message)
             }
         } catch (_: java.net.SocketTimeoutException) {
-            AuthCallResult(false, "Сервер долго не отвечает. Проверь интернет и попробуй позже.")
+            AuthCallResult(false, "Сервер долго не отвечает. Проверь интернет.")
         } catch (_: Exception) {
-            AuthCallResult(false, "Не удалось связаться с Supabase. Проверь адрес проекта и интернет.")
+            AuthCallResult(false, "Не удалось связаться с Supabase. Проверь интернет и настройки.")
         } finally {
             connection?.disconnect()
         }
