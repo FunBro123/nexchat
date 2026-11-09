@@ -41,12 +41,16 @@ class NexRtcEngine(
     private var textureHelper: SurfaceTextureHelper? = null
     private var remoteVideo: VideoTrack? = null
     private var closed = false
+    private var videoEnabled = false
+    private var remoteDescriptionSet = false
+    private val pendingIce = mutableListOf<IceCandidate>()
 
     val eglContext get() = eglBase.eglBaseContext
     val localVideoTrack get() = videoTrack
 
     fun start(video: Boolean) {
         if (closed || peer != null) return
+        videoEnabled = video
         try {
             val init = PeerConnectionFactory.InitializationOptions.builder(appContext)
                 .setEnableInternalTracer(false)
@@ -97,7 +101,7 @@ class NexRtcEngine(
                 if (description == null) return
                 pc.setLocalDescription(object : SdpObserver {
                     override fun onSetSuccess() {
-                        sendSignal("offer", JSONObject().put("sdp", description.description))
+                        sendSignal("offer", JSONObject().put("sdp", description.description).put("video", videoEnabled))
                     }
                     override fun onSetFailure(error: String?) { onState("Не удалось подготовить звонок: $error") }
                     override fun onCreateSuccess(description: SessionDescription?) {}
@@ -118,6 +122,9 @@ class NexRtcEngine(
                 if (sdp.isBlank()) return
                 pc.setRemoteDescription(object : SdpObserver {
                     override fun onSetSuccess() {
+                        remoteDescriptionSet = true
+                        pendingIce.forEach { pc.addIceCandidate(it) }
+                        pendingIce.clear()
                         pc.createAnswer(object : SdpObserver {
                             override fun onCreateSuccess(description: SessionDescription?) {
                                 if (description == null) return
@@ -142,7 +149,16 @@ class NexRtcEngine(
             }
             "answer" -> {
                 val sdp = payload.optString("sdp")
-                if (sdp.isNotBlank()) pc.setRemoteDescription(noopSdpObserver, SessionDescription(SessionDescription.Type.ANSWER, sdp))
+                if (sdp.isNotBlank()) pc.setRemoteDescription(object : SdpObserver {
+                    override fun onSetSuccess() {
+                        remoteDescriptionSet = true
+                        pendingIce.forEach { pc.addIceCandidate(it) }
+                        pendingIce.clear()
+                    }
+                    override fun onSetFailure(error: String?) { onState("Ошибка ответа на звонок: $error") }
+                    override fun onCreateSuccess(description: SessionDescription?) {}
+                    override fun onCreateFailure(error: String?) {}
+                }, SessionDescription(SessionDescription.Type.ANSWER, sdp))
             }
             "ice" -> {
                 val candidate = IceCandidate(
@@ -150,7 +166,7 @@ class NexRtcEngine(
                     payload.optInt("sdpMLineIndex"),
                     payload.optString("candidate")
                 )
-                pc.addIceCandidate(candidate)
+                if (remoteDescriptionSet) pc.addIceCandidate(candidate) else pendingIce.add(candidate)
             }
             "cancel", "reject", "busy", "hangup" -> onState(
                 when (type) {
@@ -219,6 +235,7 @@ class NexRtcEngine(
         if (closed) return
         closed = true
         onRemoteVideo(null)
+        pendingIce.clear()
         runCatching { cameraCapturer?.stopCapture() }
         runCatching { cameraCapturer?.dispose() }
         runCatching { videoTrack?.dispose() }
