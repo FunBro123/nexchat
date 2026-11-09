@@ -1608,7 +1608,7 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
             SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value
         }
     }
-    var playerView by remember(message.id) { mutableStateOf(androidx.media3.ui.PlayerView?>(null) }
+    var playerView by remember(message.id) { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
     var playing by remember(message.id) { mutableStateOf(false) }
     var failed by remember(message.id) { mutableStateOf(false) }
     val exoPlayer = remember(message.id, signedUrl) {
