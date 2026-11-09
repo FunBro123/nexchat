@@ -108,6 +108,10 @@ private fun NexChatApp() {
     var callAccepted by remember { mutableStateOf(false) }
     var incomingOffer by remember { mutableStateOf<NexCallSignal?>(null) }
     var callStatus by remember { mutableStateOf("Подготовка звонка…") }
+    var callStartedAtMillis by remember { mutableLongStateOf(0L) }
+    var callWasConnected by remember { mutableStateOf(false) }
+    var callHistory by remember { mutableStateOf(emptyList<NexCallHistory>()) }
+    var chatCallHistory by remember { mutableStateOf(emptyList<NexCallHistory>()) }
     var callEngine by remember { mutableStateOf<NexRtcEngine?>(null) }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     val processedCallSignalIds = remember { mutableStateListOf<String>() }
@@ -139,6 +143,9 @@ private fun NexChatApp() {
                 notice = peer.message.ifBlank { "Не удалось найти собеседника." }
             } else {
                 activeCallId = UUID.randomUUID().toString()
+                callStartedAtMillis = System.currentTimeMillis()
+                callWasConnected = false
+                scope.launch(Dispatchers.IO) { SupabaseChat.saveCallHistoryStart(active.accessToken, activeCallId!!, chat.id, userId, peer.value!!, if (video) "video" else "audio") }
                 activeCallChatId = chat.id
                 activeCallPeerId = peer.value
                 activeCallTitle = chat.title
@@ -185,6 +192,9 @@ private fun NexChatApp() {
             if (offer != null) {
                 processedCallSignalIds.add(offer.id)
                 activeCallId = offer.callId
+                callStartedAtMillis = System.currentTimeMillis()
+                callWasConnected = false
+                scope.launch(Dispatchers.IO) { SupabaseChat.saveCallHistoryStart(active.accessToken, offer.callId, offer.chatId, offer.fromUserId, offer.toUserId, if (offer.payload.optBoolean("video", false)) "video" else "audio") }
                 activeCallChatId = offer.chatId
                 activeCallPeerId = offer.fromUserId
                 activeCallTitle = chats.firstOrNull { it.id == offer.chatId }?.title ?: "Входящий звонок"
@@ -316,6 +326,7 @@ private fun NexChatApp() {
                     onNewChat = { searchText = ""; foundUsers = emptyList(); searchNotice = ""; page = "users" },
                     onNewGroup = { groupTitle = ""; groupUsernames = ""; groupNotice = ""; page = "group_create" },
                     onOpenChat = { selectedChat = it; messages = emptyList(); page = "chat" },
+                    onCalls = { page = "calls" },
                     onProfile = {
                         page = "profile"
                         profileNotice = ""
@@ -461,6 +472,8 @@ private fun NexChatApp() {
                     val chat = selectedChat
                     if (active != null && chat != null) {
                         LaunchedEffect(chat.id, active.accessToken) {
+                            val history = withContext(Dispatchers.IO) { SupabaseChat.loadCallHistory(active.accessToken, userId, chat.id) }
+                            if (history.success) chatCallHistory = history.value.orEmpty()
                             while (true) {
                                 val result = withContext(Dispatchers.IO) {
                                     SupabaseChat.loadMessages(active.accessToken, chat.id)
@@ -470,7 +483,8 @@ private fun NexChatApp() {
                             }
                         }
                         ChatScreen(
-                            chat = chat, messages = messages, currentUserId = userId, accessToken = active.accessToken,
+                            chat = chat, messages = messages, callHistory = chatCallHistory,
+                            currentUserId = userId, accessToken = active.accessToken,
                             draft = draft, onDraft = { draft = it },
                             onAudioCall = { startDirectCall(chat, false) },
                             onVideoCall = { startDirectCall(chat, true) },
@@ -564,6 +578,18 @@ private fun NexChatApp() {
                         )
                     }
                 }
+                "calls" -> {
+                    val active = session
+                    if (active != null) {
+                        LaunchedEffect(active.accessToken, userId) {
+                            val result = withContext(Dispatchers.IO) { SupabaseChat.loadCallHistory(active.accessToken, userId) }
+                            if (result.success) callHistory = result.value.orEmpty()
+                        }
+                        CallHistoryScreen(history = callHistory, chats = chats, currentUserId = userId,
+                            onBack = { page = "home" },
+                            onOpenChat = { chat -> selectedChat = chat; page = "chat" })
+                    }
+                }
                 "call" -> {
                     val activeId = activeCallId
                     if (activeId != null) {
@@ -577,7 +603,12 @@ private fun NexChatApp() {
                             eglContext = callEngine?.eglContext,
                             onAccept = {
                                 callAccepted = true
+                                callWasConnected = true
                                 callStatus = "Подключаемся…"
+                                val active = session
+                                if (active != null) scope.launch(Dispatchers.IO) {
+                                    SupabaseChat.updateCallHistoryStatus(active.accessToken, activeId, "ongoing")
+                                }
                             },
                             onReject = {
                                 val active = session
@@ -587,6 +618,9 @@ private fun NexChatApp() {
                                     scope.launch {
                                         withContext(Dispatchers.IO) {
                                             SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, "reject")
+                                            SupabaseChat.finishCallHistory(active.accessToken, activeId, "rejected", 0)
+                                            callHistory = SupabaseChat.loadCallHistory(active.accessToken, userId).value.orEmpty()
+                                            chatCallHistory = SupabaseChat.loadCallHistory(active.accessToken, userId, chatId).value.orEmpty()
                                         }
                                     }
                                 }
@@ -596,10 +630,15 @@ private fun NexChatApp() {
                                 val active = session
                                 val chatId = activeCallChatId
                                 val peerId = activeCallPeerId
+                                val finalStatus = if (callWasConnected) "completed" else "cancelled"
+                                val duration = if (callWasConnected) ((System.currentTimeMillis() - callStartedAtMillis) / 1000L).coerceAtLeast(0) else 0L
                                 if (active != null && chatId != null && peerId != null) {
                                     scope.launch {
                                         withContext(Dispatchers.IO) {
-                                            SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, if (incomingCall) "hangup" else "cancel")
+                                            SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, if (callWasConnected) "hangup" else "cancel")
+                                            SupabaseChat.finishCallHistory(active.accessToken, activeId, finalStatus, duration)
+                                            callHistory = SupabaseChat.loadCallHistory(active.accessToken, userId).value.orEmpty()
+                                            chatCallHistory = SupabaseChat.loadCallHistory(active.accessToken, userId, chatId).value.orEmpty()
                                         }
                                     }
                                 }
@@ -738,7 +777,7 @@ private fun LoginScreen(
 @Composable
 private fun HomeScreen(
     chats: List<NexChat>, onNewChat: () -> Unit, onNewGroup: () -> Unit,
-    onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit
+    onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit, onCalls: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -780,6 +819,7 @@ private fun HomeScreen(
         }
         NavigationBar(containerColor = Color(0xFF080F1C)) {
             NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Чаты") })
+            NavigationBarItem(selected = false, onClick = onCalls, icon = { Icon(Icons.Default.Call, null) }, label = { Text("Звонки") })
             NavigationBarItem(selected = false, onClick = onProfile, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Профиль") })
         }
     }
@@ -961,7 +1001,8 @@ private fun GroupManageScreen(
 
 @Composable
 private fun ChatScreen(
-    chat: NexChat, messages: List<NexMessage>, currentUserId: String, accessToken: String,
+    chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
+    currentUserId: String, accessToken: String,
     draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, onManage: (() -> Unit)? = null
@@ -1050,6 +1091,10 @@ private fun ChatScreen(
         }
         HorizontalDivider(color = Color(0xFF1B2638))
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+            if (callHistory.isNotEmpty()) {
+                item { Text("История звонков", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
+                items(callHistory.take(10), key = { "call-" + it.callId }) { call -> CallHistoryRow(call, currentUserId) }
+            }
             items(messages, key = { it.id }) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
                     if (message.messageType == "audio" && !message.attachmentPath.isNullOrBlank()) {
