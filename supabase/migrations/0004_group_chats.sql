@@ -26,7 +26,12 @@ begin
   if p_usernames is null then p_usernames := array[]::text[]; end if;
   select count(distinct lower(btrim(x))) into requested_count
   from unnest(p_usernames) as x
-  where btrim(x) <> '';
+  where btrim(x) <> ''
+    and not exists (
+      select 1 from public.profiles self_profile
+      where self_profile.id = caller_id
+        and lower(self_profile.username) = lower(btrim(x))
+    );
   if requested_count > 99 then raise exception 'В группу можно добавить не более 99 участников за раз'; end if;
 
   select count(distinct p.id) into matched_count
