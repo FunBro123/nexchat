@@ -88,7 +88,7 @@ private suspend fun compressVideoForChat(context: android.content.Context, sourc
             val half = aspect.coerceIn(0.01f, 1f)
             androidx.media3.effect.Crop(-1f, 1f, -half, half)
         } else null
-        val videoEffects = buildList<androidx.media3.effect.VideoEffect> {
+        val videoEffects = buildList<androidx.media3.common.Effect> {
             if (crop != null) add(crop)
             add(androidx.media3.effect.Presentation.createForHeight(480))
         }
@@ -1388,7 +1388,19 @@ private fun VideoMessageRecorder(
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Box(Modifier.size(280.dp).clip(CircleShape).background(Color(0xFF101827))) {
+                Box(
+                    Modifier.size(280.dp).clip(CircleShape).background(Color(0xFF101827))
+                        .pointerInput(cameraControl, maxZoomRatio) {
+                            var currentZoom = zoomRatio
+                            androidx.compose.foundation.gestures.detectTransformGestures { _, _, zoomChange, _ ->
+                                if (maxZoomRatio > 1f) {
+                                    currentZoom = (currentZoom * zoomChange).coerceIn(1f, maxZoomRatio)
+                                    zoomRatio = currentZoom
+                                    runCatching { cameraControl?.setZoomRatio(currentZoom) }
+                                }
+                            }
+                        }
+                ) {
                     AndroidView(
                         factory = { previewView },
                         modifier = Modifier.fillMaxSize().clip(CircleShape)
@@ -1426,22 +1438,10 @@ private fun VideoMessageRecorder(
                     Text(cameraError, color = Color(0xFFFFAAAA), fontSize = 11.sp,
                         modifier = Modifier.padding(top = 8.dp))
                 }
-                if (maxZoomRatio > 1.05f) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text("1×", color = Color.White, fontSize = 11.sp)
-                        Slider(
-                            value = zoomRatio.coerceIn(1f, maxZoomRatio),
-                            onValueChange = { value ->
-                                zoomRatio = value
-                                runCatching { cameraControl?.setZoomRatio(value) }
-                            },
-                            valueRange = 1f..maxZoomRatio,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(String.format(Locale.US, "%.1f×", zoomRatio), color = Color.White, fontSize = 11.sp)
-                    }
-                }
+                Text(
+                    "Разведи два пальца — приблизить · сведи — отдалить",
+                    color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp
+                )
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceEvenly) {
