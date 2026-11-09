@@ -1344,16 +1344,42 @@ private fun ChatScreen(
                     if (message.messageType == "audio" && !message.attachmentPath.isNullOrBlank()) {
                         AudioMessageBubble(message, accessToken)
                     } else if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank()) {
-                        Column(
+                        val videoPreview by produceState<android.graphics.Bitmap?>(initialValue = null, message.attachmentPath, accessToken) {
+                            value = withContext(Dispatchers.IO) {
+                                val signed = SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value
+                                if (signed.isNullOrBlank()) null else runCatching {
+                                    android.media.MediaMetadataRetriever().let { retriever ->
+                                        try {
+                                            retriever.setDataSource(signed, HashMap())
+                                            retriever.getFrameAtTime(500_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                                        } finally {
+                                            retriever.release()
+                                        }
+                                    }
+                                }.getOrNull()
+                            }
+                        }
+                        Box(
                             Modifier.size(176.dp).clip(CircleShape)
                                 .background(Brush.linearGradient(listOf(Accent, Color(0xFF263D70))))
                                 .clickable { onOpenAttachment(message) },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
+                            contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Videocam, contentDescription = "Видеокружок", tint = Color.White, modifier = Modifier.size(46.dp))
-                            Text("Видеокружок", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                            Text("Нажми для просмотра", color = Color.White.copy(alpha = .75f), fontSize = 10.sp)
+                            if (videoPreview != null) {
+                                AsyncImage(
+                                    model = videoPreview,
+                                    contentDescription = "Предпросмотр видеокружка",
+                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
+                                )
+                            } else {
+                                Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(54.dp))
+                            }
+                            Box(
+                                Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = .58f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("▶", color = Color.White, fontSize = 23.sp)
+                            }
                         }
                     } else if (message.messageType == "image" && !message.attachmentPath.isNullOrBlank()) {
                         val previewUrl by produceState<String?>(initialValue = null, message.attachmentPath, accessToken) {
