@@ -542,7 +542,7 @@ private fun NexChatApp() {
                                 val result = withContext(Dispatchers.IO) {
                                     SupabaseChat.loadMessages(active.accessToken, chat.id)
                                 }
-                                if (result.success) messages = (messages + result.value.orEmpty()).distinctBy { it.id }.sortedBy { it.createdAt }
+                                if (result.success) messages = (messages + result.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                 val history = withContext(Dispatchers.IO) {
                                     SupabaseChat.loadCallHistory(active.accessToken, userId, chat.id)
                                 }
@@ -566,7 +566,7 @@ private fun NexChatApp() {
                                         }
                                         if (older.success) {
                                             val page = older.value.orEmpty()
-                                            messages = (page + messages).distinctBy { it.id }.sortedBy { it.createdAt }
+                                            messages = (page + messages).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                             if (page.isEmpty()) noOlderMessages = true
                                         } else notice = older.message
                                     } finally {
@@ -601,7 +601,7 @@ private fun NexChatApp() {
                                         }
                                         if (sent.success) {
                                             val updated = withContext(Dispatchers.IO) { SupabaseChat.loadMessages(active.accessToken, chat.id) }
-                                            if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedBy { it.createdAt }
+                                            if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                             notice = "Голосовое сообщение отправлено."
                                         } else notice = sent.message
                                     } else notice = uploaded.message
@@ -628,7 +628,7 @@ private fun NexChatApp() {
                                             }
                                             if (sent.success) {
                                                 val updated = withContext(Dispatchers.IO) { SupabaseChat.loadMessages(active.accessToken, chat.id) }
-                                                if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedBy { it.createdAt }
+                                                if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                                 notice = "Вложение отправлено."
                                             } else notice = sent.message
                                         } else notice = uploaded.message
@@ -662,7 +662,7 @@ private fun NexChatApp() {
                                             val updated = withContext(Dispatchers.IO) {
                                                 SupabaseChat.loadMessages(active.accessToken, chat.id)
                                             }
-                                            if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedBy { it.createdAt }
+                                            if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                             else notice = updated.message
                                         }
                                     }
