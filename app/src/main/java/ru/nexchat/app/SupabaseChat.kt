@@ -6,6 +6,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.UUID
+import java.time.Instant
 
 data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
@@ -453,7 +454,8 @@ object SupabaseChat {
     fun loadIncomingCallOffers(accessToken: String, userId: String): ChatApiResult<List<NexCallSignal>> {
         return try {
             val user = URLEncoder.encode(userId, "UTF-8")
-            val path = "/rest/v1/call_signals?select=id,call_id,chat_id,from_user_id,to_user_id,signal_type,payload,created_at&to_user_id=eq.$user&signal_type=eq.offer&order=created_at.desc&limit=5"
+            val since = URLEncoder.encode(Instant.now().minusSeconds(60).toString(), "UTF-8")
+            val path = "/rest/v1/call_signals?select=id,call_id,chat_id,from_user_id,to_user_id,signal_type,payload,created_at&to_user_id=eq.$user&signal_type=eq.offer&created_at=gte.$since&order=created_at.desc&limit=5"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
