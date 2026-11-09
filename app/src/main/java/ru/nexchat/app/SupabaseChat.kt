@@ -58,7 +58,8 @@ object SupabaseChat {
             ?: "Ошибка сервера ($code)."
     }
 
-    fun currentUser(accessToken: String): ChatApiResult<NexUser> = try {
+    fun currentUser(accessToken: String): ChatApiResult<NexUser> {
+        return try {
         val (code, raw) = request("GET", "/auth/v1/user", accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val json = JSONObject(raw)
