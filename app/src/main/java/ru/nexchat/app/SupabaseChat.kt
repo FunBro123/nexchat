@@ -169,8 +169,8 @@ object SupabaseChat {
         return try {
             val cleanUsername = username.trim()
             val cleanName = displayName.trim()
-            if (!cleanUsername.matches(Regex("^[A-Za-z0-9_]{3,24}$"))) {
-                return ChatApiResult(false, message = "Ник: 3–24 символа, только латинские буквы, цифры и _.")
+            if (!cleanUsername.matches(Regex("^[A-Za-z0-9_]{3,32}$"))) {
+                return ChatApiResult(false, message = "Ник: 3–32 символа, только латинские буквы, цифры и _.")
             }
             if (cleanName.isBlank() || cleanName.length > 80) {
                 return ChatApiResult(false, message = "Имя должно содержать от 1 до 80 символов.")
