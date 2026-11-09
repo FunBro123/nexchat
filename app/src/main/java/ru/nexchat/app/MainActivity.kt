@@ -612,22 +612,44 @@ private fun NexChatApp() {
                             onVoiceReady = { voiceFile ->
                                 scope.launch {
                                     notice = "Отправляю голосовое сообщение…"
-                                    val bytes = withContext(Dispatchers.IO) { voiceFile.readBytes() }
-                                    val name = voiceFile.name
-                                    val uploaded = withContext(Dispatchers.IO) {
-                                        SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, bytes, name, "audio/mp4")
-                                    }
-                                    if (uploaded.success && uploaded.value != null) {
-                                        val sent = withContext(Dispatchers.IO) {
-                                            SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, name, "audio/mp4", bytes.size.toLong())
+                                    try {
+                                        val bytes = withContext(Dispatchers.IO) {
+                                            voiceFile.inputStream().use { input ->
+                                                val output = java.io.ByteArrayOutputStream()
+                                                val buffer = ByteArray(8192)
+                                                var total = 0
+                                                while (true) {
+                                                    val count = input.read(buffer)
+                                                    if (count < 0) break
+                                                    total += count
+                                                    if (total > 50 * 1024 * 1024) {
+                                                        throw IllegalArgumentException("Голосовое сообщение больше 50 МБ.")
+                                                    }
+                                                    output.write(buffer, 0, count)
+                                                }
+                                                output.toByteArray()
+                                            }
                                         }
-                                        if (sent.success) {
-                                            val updated = withContext(Dispatchers.IO) { SupabaseChat.loadMessages(active.accessToken, chat.id) }
-                                            if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
-                                            notice = "Голосовое сообщение отправлено."
-                                        } else notice = sent.message
-                                    } else notice = uploaded.message
-                                    voiceFile.delete()
+                                        val name = voiceFile.name
+                                        val uploaded = withContext(Dispatchers.IO) {
+                                            SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, bytes, name, "audio/mp4")
+                                        }
+                                        if (uploaded.success && uploaded.value != null) {
+                                            val sent = withContext(Dispatchers.IO) {
+                                                SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, name, "audio/mp4", bytes.size.toLong())
+                                            }
+                                            if (sent.success && sent.value != null) {
+                                                messages = (messages + sent.value)
+                                                    .distinctBy { it.id }
+                                                    .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                                notice = "Голосовое сообщение отправлено."
+                                            } else notice = sent.message
+                                        } else notice = uploaded.message
+                                    } catch (error: Exception) {
+                                        notice = error.message ?: "Не удалось обработать голосовое сообщение."
+                                    } finally {
+                                        withContext(Dispatchers.IO) { voiceFile.delete() }
+                                    }
                                 }
                             },
                             onAttach = { uri ->
@@ -1046,7 +1068,7 @@ private fun ProfileScreen(
         OutlinedTextField(
             value = displayName, onValueChange = { onDisplayName(it.take(80)) },
             modifier = Modifier.fillMaxWidth(), label = { Text("Отображаемое имя") },
-            supportingText = { Text("${displayName.length}/40 символов") },
+            supportingText = { Text("${displayName.length}/80 символов") },
             singleLine = true, enabled = !busy
         )
         OutlinedTextField(
