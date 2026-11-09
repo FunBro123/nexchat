@@ -1608,7 +1608,7 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
             SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value
         }
     }
-    var playerView by remember(message.id) { mutableStateOf<androidx.media3.ui.PlayerView?>(null) }
+    var playerTextureView by remember(message.id) { mutableStateOf<android.view.TextureView?>(null) }
     var playing by remember(message.id) { mutableStateOf(false) }
     var failed by remember(message.id) { mutableStateOf(false) }
     val exoPlayer = remember(message.id, signedUrl) {
@@ -1633,7 +1633,7 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
     DisposableEffect(exoPlayer) {
         onDispose {
             runCatching { exoPlayer?.release() }
-            playerView?.player = null
+            playerTextureView?.let { runCatching { exoPlayer?.clearVideoTextureView(it) } }
         }
     }
     Box(
@@ -1653,16 +1653,15 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
             AndroidView(
                 modifier = Modifier.fillMaxSize().clip(CircleShape),
                 factory = { viewContext ->
-                    androidx.media3.ui.PlayerView(viewContext).apply {
-                        useController = false
-                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
-                        setVideoTextureView(android.view.TextureView(viewContext))
-                        player = exoPlayer
-                        playerView = this
+                    android.view.TextureView(viewContext).also {
+                        playerTextureView = it
+                        exoPlayer.setVideoTextureView(it)
                     }
                 },
-                update = { it.player = exoPlayer }
+                update = {
+                    if (it !== playerTextureView) playerTextureView = it
+                    exoPlayer.setVideoTextureView(it)
+                }
             )
         } else {
             Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(54.dp))
