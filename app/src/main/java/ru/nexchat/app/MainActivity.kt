@@ -2205,7 +2205,7 @@ private fun CallScreen(
                                     Text(if (isSelf) "Вы" else groupMemberNames[participant.userId] ?: "Участник ${participant.userId.take(6)}", color = Color.White, fontWeight = FontWeight.Medium)
                                     Text(state, color = Muted, fontSize = 11.sp)
                                 }
-                                Icon(Icons.Default.Circle, null, tint = if (state == "Подключён" || state == "Вы в звонке") Green else Muted, modifier = Modifier.size(9.dp))
+                                Box(Modifier.size(9.dp).clip(CircleShape).background(if (state == "Подключён" || state == "Вы в звонке") Green else Muted))
                             }
                             val participantTrack = groupRemoteTracks[participant.userId]
                             if (video && participantTrack != null && eglContext != null) {
