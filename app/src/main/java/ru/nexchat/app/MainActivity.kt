@@ -2492,13 +2492,20 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
 @Composable
 private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
     var player by remember(message.id) { mutableStateOf<MediaPlayer?>(null) }
     var playing by remember(message.id) { mutableStateOf(false) }
     var loading by remember(message.id) { mutableStateOf(false) }
     var error by remember(message.id) { mutableStateOf("") }
     var durationMs by remember(message.id) { mutableStateOf(0) }
     var positionMs by remember(message.id) { mutableStateOf(0) }
+    var transcript by remember(message.id) { mutableStateOf(VoiceTranscriptStore.get(context, message.id)) }
+    var transcribing by remember(message.id) { mutableStateOf(false) }
+    var transcriptionStatus by remember(message.id) { mutableStateOf("") }
+    var transcriptionError by remember(message.id) { mutableStateOf("") }
     val bars = listOf(8, 15, 11, 20, 13, 24, 16, 10, 19, 25, 14, 21, 12, 18, 9, 22, 15, 11, 20, 13, 24, 16, 10, 18)
+
     LaunchedEffect(playing, player) {
         while (playing && player != null) {
             positionMs = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
@@ -2513,102 +2520,165 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
         val seconds = (ms / 1000).coerceAtLeast(0)
         return "%d:%02d".format(seconds / 60, seconds % 60)
     }
-    Row(
-        Modifier.widthIn(min = 220.dp, max = 285.dp).clip(RoundedCornerShape(18.dp))
-            .background(Panel).padding(horizontal = 10.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        IconButton(
-            enabled = !loading,
-            onClick = {
-                if (playing) {
-                    runCatching { player?.pause() }
-                    playing = false
-                } else if (player != null) {
-                    runCatching {
-                        if (player?.isPlaying == false && durationMs > 0 && positionMs >= durationMs) player?.seekTo(0)
-                        player?.start()
-                    }
-                    playing = true
-                } else {
-                    scope.launch {
-                        loading = true
-                        error = ""
-                        val signed = withContext(Dispatchers.IO) { SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!) }
-                        if (signed.success && !signed.value.isNullOrBlank()) {
-                            runCatching {
-                                val mp = MediaPlayer()
-                                player = mp
-                                mp.setDataSource(signed.value)
-                                mp.setOnPreparedListener {
-                                    durationMs = it.duration.coerceAtLeast(0)
-                                    positionMs = 0
-                                    loading = false
-                                    playing = true
-                                    it.start()
-                                }
-                                mp.setOnCompletionListener {
-                                    playing = false
-                                    positionMs = durationMs
-                                    runCatching { it.seekTo(0) }
-                                }
-                                mp.setOnErrorListener { failed, _, _ ->
-                                    loading = false
-                                    playing = false
-                                    error = "Не удалось воспроизвести"
-                                    runCatching { failed.release() }
-                                    player = null
-                                    true
-                                }
-                                mp.prepareAsync()
-                            }.onFailure {
-                                loading = false
-                                error = "Ошибка аудио"
-                                runCatching { player?.release() }
-                                player = null
+
+    Column(Modifier.widthIn(min = 220.dp, max = 285.dp)) {
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                .background(Panel).padding(horizontal = 10.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(
+                enabled = !loading,
+                onClick = {
+                    if (playing) {
+                        runCatching { player?.pause() }
+                        playing = false
+                    } else if (player != null) {
+                        runCatching {
+                            if (player?.isPlaying == false && durationMs > 0 && positionMs >= durationMs) player?.seekTo(0)
+                            player?.start()
+                        }
+                        playing = true
+                    } else {
+                        scope.launch {
+                            loading = true
+                            error = ""
+                            val signed = withContext(Dispatchers.IO) {
+                                SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
                             }
-                        } else {
-                            loading = false
-                            error = signed.message.ifBlank { "Не удалось получить аудио" }
+                            if (signed.success && !signed.value.isNullOrBlank()) {
+                                runCatching {
+                                    val mp = MediaPlayer()
+                                    player = mp
+                                    mp.setDataSource(signed.value)
+                                    mp.setOnPreparedListener {
+                                        durationMs = it.duration.coerceAtLeast(0)
+                                        positionMs = 0
+                                        loading = false
+                                        playing = true
+                                        it.start()
+                                    }
+                                    mp.setOnCompletionListener {
+                                        playing = false
+                                        positionMs = durationMs
+                                        runCatching { it.seekTo(0) }
+                                    }
+                                    mp.setOnErrorListener { failed, _, _ ->
+                                        loading = false
+                                        playing = false
+                                        error = "Не удалось воспроизвести"
+                                        runCatching { failed.release() }
+                                        player = null
+                                        true
+                                    }
+                                    mp.prepareAsync()
+                                }.onFailure {
+                                    loading = false
+                                    error = "Ошибка аудио"
+                                    runCatching { player?.release() }
+                                    player = null
+                                }
+                            } else {
+                                loading = false
+                                error = signed.message.ifBlank { "Не удалось получить аудио" }
+                            }
                         }
                     }
                 }
+            ) {
+                Box(Modifier.size(42.dp).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
+                    Text(if (loading) "…" else if (playing) "Ⅱ" else "▶", color = Color.White, fontSize = 18.sp)
+                }
             }
-        ) {
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
-                Text(if (loading) "…" else if (playing) "Ⅱ" else "▶", color = Color.White, fontSize = 18.sp)
+            Column(Modifier.weight(1f).padding(start = 5.dp)) {
+                Text("Голосовое сообщение", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Row(
+                    Modifier.fillMaxWidth().height(29.dp).pointerInput(durationMs, player) {
+                        detectTapGestures { tap ->
+                            if (durationMs > 0 && player != null) {
+                                val fraction = (tap.x / size.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                                val target = (durationMs * fraction).toInt()
+                                runCatching { player?.seekTo(target) }
+                                positionMs = target
+                            }
+                        }
+                    },
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    bars.forEachIndexed { index, height ->
+                        Box(
+                            Modifier.weight(1f).height(height.dp).clip(RoundedCornerShape(3.dp))
+                                .background(if (index.toFloat() / bars.size < progress) Cyan else Color(0xFF63728D))
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        error.ifBlank { if (loading) "Загрузка…" else if (durationMs > 0) timeLabel(if (playing) positionMs else durationMs) else "0:00" },
+                        color = if (error.isBlank()) Muted else Color(0xFFFF8888), fontSize = 10.sp
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text("NEXCHAT", color = Muted.copy(alpha = .7f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        Column(Modifier.weight(1f).padding(start = 5.dp)) {
-            Text("Голосовое сообщение", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Row(
-                Modifier.fillMaxWidth().height(29.dp).pointerInput(durationMs, player) {
-                    detectTapGestures { tap ->
-                        if (durationMs > 0 && player != null) {
-                            val fraction = (tap.x / size.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
-                            val target = (durationMs * fraction).toInt()
-                            runCatching { player?.seekTo(target) }
-                            positionMs = target
+
+        if (transcript.isNullOrBlank()) {
+            TextButton(
+                enabled = !transcribing,
+                onClick = {
+                    scope.launch {
+                        transcribing = true
+                        transcriptionError = ""
+                        transcriptionStatus = "Подготавливаю распознавание…"
+                        try {
+                            val signed = withContext(Dispatchers.IO) {
+                                SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
+                            }
+                            if (!signed.success || signed.value.isNullOrBlank()) {
+                                throw IllegalStateException(signed.message.ifBlank { "Не удалось получить голосовое сообщение." })
+                            }
+                            val result = VoiceTranscriber.transcribe(context, signed.value) { status ->
+                                transcriptionStatus = status
+                            }
+                            transcript = result
+                            VoiceTranscriptStore.save(context, message.id, result)
+                            transcriptionStatus = ""
+                        } catch (error: Exception) {
+                            transcriptionError = error.message?.takeIf { it.isNotBlank() }
+                                ?: "Не удалось расшифровать голосовое сообщение."
+                            transcriptionStatus = ""
+                        } finally {
+                            transcribing = false
                         }
                     }
                 },
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                verticalAlignment = Alignment.CenterVertically
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 2.dp)
             ) {
-                bars.forEachIndexed { index, height ->
-                    Box(
-                        Modifier.weight(1f).height(height.dp).clip(RoundedCornerShape(3.dp))
-                            .background(if (index.toFloat() / bars.size < progress) Cyan else Color(0xFF63728D))
-                    )
-                }
+                Text(if (transcribing) "Расшифровываю…" else "Расшифровать", color = Cyan, fontSize = 12.sp)
             }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    error.ifBlank { if (loading) "Загрузка…" else if (durationMs > 0) timeLabel(if (playing) positionMs else durationMs) else "0:00" },
-                    color = if (error.isBlank()) Muted else Color(0xFFFF8888), fontSize = 10.sp
-                )
-                Spacer(Modifier.weight(1f))
-                Text("NEXCHAT", color = Muted.copy(alpha = .7f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            if (transcribing && transcriptionStatus.isNotBlank()) {
+                Text(transcriptionStatus, color = Muted, fontSize = 10.sp)
+            }
+            if (transcriptionError.isNotBlank()) {
+                Text(transcriptionError, color = Color(0xFFFF9292), fontSize = 10.sp)
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+                    .background(Color(0xFF182338)).padding(10.dp)
+            ) {
+                Text("Расшифровка", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(transcript.orEmpty(), color = Color.White, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
+                TextButton(
+                    onClick = {
+                        clipboard.setText(androidx.compose.ui.text.AnnotatedString(transcript.orEmpty()))
+                    },
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp)
+                ) {
+                    Text("Копировать текст", color = Cyan, fontSize = 11.sp)
+                }
             }
         }
     }
