@@ -27,6 +27,23 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Download bundled Russian speech model
+        run: |
+          set -euo pipefail
+          MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-small-zipformer-ru-2024-09-18.tar.bz2"
+          mkdir -p /tmp/nexchat-asr-model app/src/main/assets/asr-model
+          curl -fL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 "$MODEL_URL" -o /tmp/nexchat-asr-model/model.tar.bz2
+          tar -xjf /tmp/nexchat-asr-model/model.tar.bz2 -C /tmp/nexchat-asr-model
+          MODEL_DIR="$(dirname "$(find /tmp/nexchat-asr-model -type f -name encoder.int8.onnx -print -quit)")"
+          test -s "$MODEL_DIR/encoder.int8.onnx"
+          for name in encoder.int8.onnx decoder.onnx joiner.int8.onnx tokens.txt; do
+            test -s "$MODEL_DIR/$name"
+            cp "$MODEL_DIR/$name" app/src/main/assets/asr-model/
+          done
+          if [ -s "$MODEL_DIR/LICENSE" ]; then
+            cp "$MODEL_DIR/LICENSE" app/src/main/assets/asr-model/LICENSE
+          fi
+          du -h app/src/main/assets/asr-model/*
       - name: Build debug APK
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
