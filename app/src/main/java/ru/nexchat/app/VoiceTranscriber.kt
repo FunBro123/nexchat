@@ -96,7 +96,7 @@ object VoiceTranscriber {
         val staging = File(context.filesDir, "$MODEL_DIR.tmp")
         staging.deleteRecursively()
         staging.mkdirs()
-        try {
+        return try {
             val connection = (URL(MODEL_ARCHIVE).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 30000
                 readTimeout = 180000
