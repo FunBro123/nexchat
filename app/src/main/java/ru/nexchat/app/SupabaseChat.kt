@@ -463,11 +463,11 @@ object SupabaseChat {
     }
 
     fun createCommunity(
-        accessToken: String, ownerId: String, name: String, description: String
+        accessToken: String, ownerId: String, name: String, description: String, visibility: String = "public"
     ): ChatApiResult<String> {
         return try {
             val body = JSONObject().put("owner_id", ownerId).put("name", name.trim())
-                .put("description", description.trim()).put("visibility", "public").toString()
+                .put("description", description.trim()).put("visibility", if (visibility == "private") "private" else "public").toString()
             val (code, raw) = request("POST", "/rest/v1/communities", accessToken, body, "return=representation")
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val communityId = JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
@@ -494,6 +494,48 @@ object SupabaseChat {
             else ChatApiResult(true, true)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось вступить в сообщество.")
+        }
+    }
+
+    fun setCommunityVisibility(
+        accessToken: String, communityId: String, visibility: String
+    ): ChatApiResult<Boolean> {
+        return try {
+            if (visibility !in listOf("public", "private")) return ChatApiResult(false, message = "Недопустимый тип сообщества.")
+            val id = URLEncoder.encode(communityId, "UTF-8")
+            val body = JSONObject().put("visibility", visibility).toString()
+            val (code, raw) = request("PATCH", "/rest/v1/communities?id=eq.$id", accessToken, body, "return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось изменить приватность сообщества.")
+        }
+    }
+
+    fun createCommunityInvite(accessToken: String, communityId: String): ChatApiResult<String> {
+        return try {
+            val body = JSONObject().put("p_community_id", communityId)
+                .put("p_valid_hours", 168).put("p_max_uses", 25).toString()
+            val (code, raw) = request("POST", "/rest/v1/rpc/create_community_invite", accessToken, body)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val token = raw.trim().removeSurrounding("\"")
+            if (token.isBlank()) ChatApiResult(false, message = "Сервер не вернул код приглашения.")
+            else ChatApiResult(true, token)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось создать приглашение.")
+        }
+    }
+
+    fun redeemCommunityInvite(accessToken: String, token: String): ChatApiResult<String> {
+        return try {
+            val body = JSONObject().put("p_token", token.trim()).toString()
+            val (code, raw) = request("POST", "/rest/v1/rpc/redeem_community_invite", accessToken, body)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val communityId = raw.trim().removeSurrounding("\"")
+            if (communityId.isBlank()) ChatApiResult(false, message = "Приглашение не вернуло сообщество.")
+            else ChatApiResult(true, communityId)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось применить приглашение.")
         }
     }
 
