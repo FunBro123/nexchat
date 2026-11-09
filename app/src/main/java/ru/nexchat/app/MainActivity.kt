@@ -662,11 +662,12 @@ private fun NexChatApp() {
                                                 // пока предыдущая отправка выполнялась.
                                                 if (draft.trim() == text) draft = ""
                                                 notice = ""
-                                                val updated = withContext(Dispatchers.IO) {
-                                                    SupabaseChat.loadMessages(active.accessToken, chat.id)
+                                                // Сразу показываем подтверждённое сервером сообщение — не ждём следующего опроса.
+                                                result.value?.let { sentMessage ->
+                                                    messages = (messages + sentMessage)
+                                                        .distinctBy { it.id }
+                                                        .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                                 }
-                                                if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
-                                                else notice = updated.message
                                             }
                                         } finally {
                                             sendingMessage = false
