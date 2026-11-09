@@ -1117,6 +1117,108 @@ private fun ChatScreen(
 }
 
 @Composable
+private fun CallScreen(
+    title: String,
+    video: Boolean,
+    incoming: Boolean,
+    accepted: Boolean,
+    status: String,
+    remoteVideoTrack: VideoTrack?,
+    eglContext: EglBase.Context?,
+    onAccept: () -> Unit,
+    onReject: () -> Unit,
+    onHangup: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(22.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(if (video) "Видеозвонок" else "Аудиозвонок", color = Cyan, fontSize = 13.sp)
+            Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            Text(
+                if (incoming && !accepted) "Вам звонят" else status,
+                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+        if (video && accepted) {
+            Box(
+                Modifier.fillMaxWidth().weight(1f).padding(vertical = 22.dp)
+                    .clip(RoundedCornerShape(24.dp)).background(Panel),
+                contentAlignment = Alignment.Center
+            ) {
+                if (remoteVideoTrack != null && eglContext != null) {
+                    RemoteVideoSurface(remoteVideoTrack, eglContext, Modifier.fillMaxSize())
+                } else {
+                    Text("Ожидаем видео собеседника…", color = Muted, fontSize = 13.sp)
+                }
+            }
+        } else {
+            Box(
+                Modifier.size(150.dp).clip(CircleShape).background(
+                    Brush.linearGradient(listOf(Accent, Cyan))
+                ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(64.dp))
+            }
+        }
+        if (incoming && !accepted) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Button(
+                    onClick = onReject,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB84658))
+                ) { Text("Отклонить") }
+                Button(
+                    onClick = onAccept,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238D69))
+                ) { Text("Ответить") }
+            }
+        } else {
+            Button(
+                onClick = onHangup,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB84658))
+            ) { Text("Завершить звонок") }
+        }
+    }
+}
+
+@Composable
+private fun RemoteVideoSurface(
+    track: VideoTrack,
+    eglContext: EglBase.Context,
+    modifier: Modifier = Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var renderer by remember { mutableStateOf<SurfaceViewRenderer?>(null) }
+    AndroidView(
+        modifier = modifier,
+        factory = {
+            SurfaceViewRenderer(context).apply {
+                init(eglContext, null)
+                setEnableHardwareScaler(true)
+                setMirror(false)
+                renderer = this
+            }
+        }
+    )
+    DisposableEffect(track, renderer) {
+        val target = renderer
+        if (target != null) track.addSink(target)
+        onDispose {
+            if (target != null) runCatching { track.removeSink(target) }
+        }
+    }
+    DisposableEffect(renderer) {
+        onDispose { runCatching { renderer?.release() } }
+    }
+}
+
+@Composable
 private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
     val scope = rememberCoroutineScope()
     var player by remember(message.id) { mutableStateOf<MediaPlayer?>(null) }
