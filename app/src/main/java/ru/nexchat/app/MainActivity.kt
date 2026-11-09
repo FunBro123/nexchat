@@ -625,17 +625,23 @@ private fun NexChatApp() {
                             onSend = {
                                 val text = draft.trim()
                                 if (text.isNotEmpty()) {
-                                    draft = ""
                                     scope.launch {
                                         val result = withContext(Dispatchers.IO) {
                                             SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text)
                                         }
-                                        if (!result.success) notice = result.message
-                                        else {
+                                        if (!result.success) {
+                                            // Не очищаем поле: пользователь сможет исправить или повторить отправку.
+                                            notice = result.message
+                                        } else {
+                                            // Не стираем текст, который пользователь мог набрать,
+                                            // пока предыдущая отправка выполнялась.
+                                            if (draft.trim() == text) draft = ""
+                                            notice = ""
                                             val updated = withContext(Dispatchers.IO) {
                                                 SupabaseChat.loadMessages(active.accessToken, chat.id)
                                             }
                                             if (updated.success) messages = updated.value.orEmpty()
+                                            else notice = updated.message
                                         }
                                     }
                                 }
