@@ -1,0 +1,157 @@
+package ru.nexchat.app
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLEncoder
+
+data class NexUser(val id: String, val email: String)
+data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String)
+data class NexMessage(
+    val id: String,
+    val chatId: String,
+    val senderId: String,
+    val body: String,
+    val createdAt: String
+)
+data class ChatApiResult<T>(val success: Boolean, val value: T? = null, val message: String = "")
+
+object SupabaseChat {
+    private fun request(
+        method: String,
+        path: String,
+        accessToken: String,
+        body: String? = null,
+        prefer: String? = null
+    ): Pair<Int, String> {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = 15000
+                readTimeout = 20000
+                setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                setRequestProperty("Authorization", "Bearer $accessToken")
+                setRequestProperty("Accept", "application/json")
+                if (body != null) {
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                if (prefer != null) setRequestProperty("Prefer", prefer)
+            }
+            if (body != null) {
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            return code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun errorMessage(code: Int, raw: String): String {
+        val json = runCatching { JSONObject(raw) }.getOrNull()
+        return json?.optString("message")?.takeIf { it.isNotBlank() }
+            ?: json?.optString("details")?.takeIf { it.isNotBlank() }
+            ?: "Ошибка сервера ($code)."
+    }
+
+    fun currentUser(accessToken: String): ChatApiResult<NexUser> = try {
+        val (code, raw) = request("GET", "/auth/v1/user", accessToken)
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        val json = JSONObject(raw)
+        ChatApiResult(true, NexUser(json.optString("id"), json.optString("email")))
+    } catch (_: Exception) {
+        ChatApiResult(false, message = "Не удалось получить профиль. Проверь интернет.")
+    }
+
+    fun findUsers(accessToken: String, query: String): ChatApiResult<List<Pair<String, String>>> = try {
+        val safe = URLEncoder.encode(query.trim(), "UTF-8")
+        val path = "/rest/v1/profiles?select=username,display_name&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=30"
+        val (code, raw) = request("GET", path, accessToken)
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        val array = JSONArray(raw)
+        val users = (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            item.optString("username").takeIf { it.isNotBlank() }?.let {
+                it to item.optString("display_name", it)
+            }
+        }
+        ChatApiResult(true, users)
+    } catch (_: Exception) {
+        ChatApiResult(false, message = "Не удалось выполнить поиск пользователей.")
+    }
+
+    fun createDirectChat(accessToken: String, username: String): ChatApiResult<String> = try {
+        val body = JSONObject().put("p_username", username.trim()).toString()
+        val (code, raw) = request("POST", "/rest/v1/rpc/create_direct_chat", accessToken, body)
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        val id = runCatching { JSONArray(raw).optString(0) }.getOrNull()
+            ?: raw.trim().trim('"')
+        if (id.isBlank()) ChatApiResult(false, message = "Сервер не вернул идентификатор чата.")
+        else ChatApiResult(true, id)
+    } catch (_: Exception) {
+        ChatApiResult(false, message = "Не удалось создать переписку.")
+    }
+
+    fun listChats(accessToken: String, userId: String): ChatApiResult<List<NexChat>> = try {
+        val uid = URLEncoder.encode(userId, "UTF-8")
+        val path = "/rest/v1/chat_members?select=chat_id,chats(id,title,is_group,created_at)&user_id=eq.$uid"
+        val (code, raw) = request("GET", path, accessToken)
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        val array = JSONArray(raw)
+        val chats = (0 until array.length()).mapNotNull { index ->
+            val chat = array.optJSONObject(index)?.optJSONObject("chats") ?: return@mapNotNull null
+            NexChat(
+                id = chat.optString("id"),
+                title = chat.optString("title").ifBlank { "Личная переписка" },
+                isGroup = chat.optBoolean("is_group"),
+                updatedAt = chat.optString("created_at")
+            )
+        }
+        ChatApiResult(true, chats)
+    } catch (_: Exception) {
+        ChatApiResult(false, message = "Не удалось загрузить список чатов.")
+    }
+
+    fun loadMessages(accessToken: String, chatId: String): ChatApiResult<List<NexMessage>> = try {
+        val id = URLEncoder.encode(chatId, "UTF-8")
+        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at&chat_id=eq.$id&order=created_at.asc&limit=100"
+        val (code, raw) = request("GET", path, accessToken)
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        val array = JSONArray(raw)
+        val messages = (0 until array.length()).mapNotNull { index ->
+            val item = array.optJSONObject(index) ?: return@mapNotNull null
+            NexMessage(
+                item.optString("id"), item.optString("chat_id"),
+                item.optString("sender_id"), item.optString("body"),
+                item.optString("created_at")
+            )
+        }
+        ChatApiResult(true, messages)
+    } catch (_: Exception) {
+        ChatApiResult(false, message = "Не удалось загрузить сообщения.")
+    }
+
+    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String): ChatApiResult<NexMessage> = try {
+        val body = JSONObject()
+            .put("chat_id", chatId)
+            .put("sender_id", senderId)
+            .put("body", message.trim())
+            .put("message_type", "text")
+            .toString()
+        val (code, raw) = request("POST", "/rest/v1/messages", accessToken, body, "return=representation")
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        val item = JSONArray(raw).optJSONObject(0)
+            ?: return ChatApiResult(false, message = "Сервер не вернул отправленное сообщение.")
+        ChatApiResult(true, NexMessage(
+            item.optString("id"), item.optString("chat_id"),
+            item.optString("sender_id"), item.optString("body"),
+            item.optString("created_at")
+        ))
+    } catch (_: Exception) {
+        ChatApiResult(false, message = "Не удалось отправить сообщение. Проверь интернет.")
+    }
+}
