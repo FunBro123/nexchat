@@ -89,6 +89,7 @@ private fun NexChatApp() {
     var loadingOlderMessages by remember { mutableStateOf(false) }
     var noOlderMessages by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    var sendingMessage by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var foundUsers by remember { mutableStateOf(emptyList<NexSearchUser>()) }
     var searchNotice by remember { mutableStateOf("") }
@@ -553,7 +554,7 @@ private fun NexChatApp() {
                         ChatScreen(
                             chat = chat, messages = messages, callHistory = chatCallHistory,
                             currentUserId = userId, accessToken = active.accessToken,
-                            draft = draft, onDraft = { draft = it },
+                            draft = draft, onDraft = { draft = it }, sendingMessage = sendingMessage,
                             loadingOlderMessages = loadingOlderMessages,
                             noOlderMessages = noOlderMessages,
                             onLoadOlder = {
@@ -646,24 +647,29 @@ private fun NexChatApp() {
                             }) else null,
                             onSend = {
                                 val text = draft.trim()
-                                if (text.isNotEmpty()) {
+                                if (text.isNotEmpty() && !sendingMessage) {
+                                    sendingMessage = true
                                     scope.launch {
-                                        val result = withContext(Dispatchers.IO) {
-                                            SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text)
-                                        }
-                                        if (!result.success) {
-                                            // Не очищаем поле: пользователь сможет исправить или повторить отправку.
-                                            notice = result.message
-                                        } else {
-                                            // Не стираем текст, который пользователь мог набрать,
-                                            // пока предыдущая отправка выполнялась.
-                                            if (draft.trim() == text) draft = ""
-                                            notice = ""
-                                            val updated = withContext(Dispatchers.IO) {
-                                                SupabaseChat.loadMessages(active.accessToken, chat.id)
+                                        try {
+                                            val result = withContext(Dispatchers.IO) {
+                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text)
                                             }
-                                            if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
-                                            else notice = updated.message
+                                            if (!result.success) {
+                                                // Не очищаем поле: пользователь сможет исправить или повторить отправку.
+                                                notice = result.message
+                                            } else {
+                                                // Не стираем текст, который пользователь мог набрать,
+                                                // пока предыдущая отправка выполнялась.
+                                                if (draft.trim() == text) draft = ""
+                                                notice = ""
+                                                val updated = withContext(Dispatchers.IO) {
+                                                    SupabaseChat.loadMessages(active.accessToken, chat.id)
+                                                }
+                                                if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                                else notice = updated.message
+                                            }
+                                        } finally {
+                                            sendingMessage = false
                                         }
                                     }
                                 }
@@ -1114,7 +1120,7 @@ private fun GroupManageScreen(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String,
-    draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
+    draft: String, onDraft: (String) -> Unit, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
@@ -1284,7 +1290,7 @@ private fun ChatScreen(
             }) {
                 Icon(if (recording) Icons.Default.Stop else Icons.Default.Mic, if (recording) "Остановить и отправить" else "Записать голосовое", tint = if (recording) Color(0xFFFF7777) else Cyan)
             }
-            IconButton(onClick = onSend, enabled = !recording) { Icon(Icons.Default.Send, "Отправить", tint = Cyan) }
+            IconButton(onClick = onSend, enabled = !recording && !sendingMessage && draft.isNotBlank()) { Icon(Icons.Default.Send, if (sendingMessage) "Отправка" else "Отправить", tint = if (sendingMessage) Muted else Cyan) }
         }
     }
 }
