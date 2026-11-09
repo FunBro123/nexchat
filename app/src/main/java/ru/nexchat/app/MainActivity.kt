@@ -43,6 +43,11 @@ private val Accent = Color(0xFF665BFF)
 private val Cyan = Color(0xFF25C8F2)
 private val Green = Color(0xFF45D69A)
 
+// Hide temporary/demo chats from the home list without deleting server data.
+private val hiddenChatTitles = setOf("александр", "данил", "наши", "софия")
+private fun visibleChats(chats: List<NexChat>): List<NexChat> =
+    chats.filterNot { it.title.trim().lowercase() in hiddenChatTitles }
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -73,7 +78,7 @@ private fun NexChatApp() {
     suspend fun reloadChats() {
         val active = session ?: return
         val result = withContext(Dispatchers.IO) { SupabaseChat.listChats(active.accessToken, userId) }
-        if (result.success) chats = result.value.orEmpty()
+        if (result.success) chats = visibleChats(result.value.orEmpty())
         else notice = result.message
     }
 
@@ -114,7 +119,7 @@ private fun NexChatApp() {
                                     val list = withContext(Dispatchers.IO) {
                                         SupabaseChat.listChats(active.accessToken, me.value.id)
                                     }
-                                    if (list.success) chats = list.value.orEmpty()
+                                    if (list.success) chats = visibleChats(list.value.orEmpty())
                                     else notice = list.message
                                 } else notice = me.message
                             } else notice = result.message
