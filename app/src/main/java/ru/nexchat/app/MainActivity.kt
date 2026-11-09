@@ -1288,6 +1288,16 @@ private fun ChatScreen(
     val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) onAttach(uri) }
+    val circleVideoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val videoUri = result.data?.data
+        if (result.resultCode == android.app.Activity.RESULT_OK && videoUri != null) {
+            onAttach(videoUri)
+        } else if (result.resultCode == android.app.Activity.RESULT_OK) {
+            recordNotice = "Камера не вернула видео. Попробуй выбрать ролик через вложения."
+        }
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack, enabled = !recording) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
@@ -1333,6 +1343,18 @@ private fun ChatScreen(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
                     if (message.messageType == "audio" && !message.attachmentPath.isNullOrBlank()) {
                         AudioMessageBubble(message, accessToken)
+                    } else if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank()) {
+                        Column(
+                            Modifier.size(176.dp).clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(Accent, Color(0xFF263D70))))
+                                .clickable { onOpenAttachment(message) },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(Icons.Default.Videocam, contentDescription = "Видеокружок", tint = Color.White, modifier = Modifier.size(46.dp))
+                            Text("Видеокружок", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Нажми для просмотра", color = Color.White.copy(alpha = .75f), fontSize = 10.sp)
+                        }
                     } else if (message.messageType == "image" && !message.attachmentPath.isNullOrBlank()) {
                         val previewUrl by produceState<String?>(initialValue = null, message.attachmentPath, accessToken) {
                             value = withContext(Dispatchers.IO) {
@@ -1369,6 +1391,14 @@ private fun ChatScreen(
         }
         if (recordNotice.isNotBlank()) Text(recordNotice, color = if (recording) Color(0xFFFFC477) else Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Panel).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(
+                onClick = {
+                    val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE)
+                    if (intent.resolveActivity(context.packageManager) != null) circleVideoLauncher.launch(intent)
+                    else recordNotice = "На устройстве не найдено приложение камеры."
+                },
+                enabled = !recording
+            ) { Icon(Icons.Default.Videocam, "Записать видеокружок", tint = Accent) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
             IconButton(onClick = {
