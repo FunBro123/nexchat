@@ -54,6 +54,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import org.webrtc.EglBase
@@ -1417,7 +1418,7 @@ private fun VideoMessageRecorder(
                             .padding(6.dp)
                             .clip(CircleShape)
                             .background(if (recording) Color(0xFFFF4E61) else Color(0xFFDD4055))
-                            .pointerInput(recording, locked, videoCapture) {
+                            .pointerInput(Unit) {
                                 androidx.compose.foundation.gestures.awaitEachGesture {
                                     val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false)
                                     val longPress = androidx.compose.foundation.gestures.awaitLongPressOrCancellation(down.id)
@@ -1688,8 +1689,6 @@ private fun ChatScreen(
             IconButton(onClick = onSend, enabled = !recording && !sendingMessage && draft.isNotBlank()) { Icon(Icons.Default.Send, if (sendingMessage) "Отправка" else "Отправить", tint = if (sendingMessage) Muted else Cyan) }
         }
     }
-}
-
     if (showVideoRecorder) {
         VideoMessageRecorder(
             onClose = { showVideoRecorder = false },
@@ -1700,6 +1699,7 @@ private fun ChatScreen(
             }
         )
     }
+}
 
 @Composable
 private fun CallHistoryScreen(
