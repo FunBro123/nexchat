@@ -82,6 +82,7 @@ private fun NexChatApp() {
     var profileNotice by remember { mutableStateOf("") }
     var profileBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val context = androidx.compose.ui.platform.LocalContext.current
 
     suspend fun reloadChats() {
         val active = session ?: return
@@ -249,9 +250,9 @@ private fun NexChatApp() {
                             profileBusy = true
                             profileNotice = "Загружаю фотографию…"
                             scope.launch {
-                                val mime = contentResolver.getType(uri) ?: "image/jpeg"
+                                val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
                                 val bytes = withContext(Dispatchers.IO) {
-                                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                                 }
                                 if (bytes == null) {
                                     profileNotice = "Не удалось прочитать выбранное фото."
