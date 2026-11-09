@@ -14,17 +14,15 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.ChatBubble
-import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -34,7 +32,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -52,115 +50,191 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ChatItem(
-    val name: String, val preview: String, val time: String,
-    val color: Color, val unread: Int = 0, val online: Boolean = false,
-    val group: Boolean = false
-)
-
 @Composable
 private fun NexChatApp() {
-    val chats = remember {
-        listOf(
-            ChatItem("Александр", "Отлично, договорились!", "12:48", Color(0xFFB36BCE), 2, true),
-            ChatItem("Семья ❤️", "Мама: Будете к ужину?", "12:21", Color(0xFFDF8B74), 1, group = true),
-            ChatItem("Данил", "Отправил фотографию", "11:56", Color(0xFF5AA6C9), online = true),
-            ChatItem("Наши", "Илья: Всем привет!", "Вчера", Color(0xFF8A82D8), group = true),
-            ChatItem("София", "Голосовое сообщение · 0:18", "Вчера", Color(0xFFCB8BA8))
-        )
-    }
     var page by remember { mutableStateOf("login") }
-    var tab by remember { mutableStateOf("Все") }
-    var selectedChat by remember { mutableStateOf<ChatItem?>(null) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isRegister by remember { mutableStateOf(false) }
-    var signedInEmail by remember { mutableStateOf("") }
-    var authBusy by remember { mutableStateOf(false) }
-    var authMessage by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
-    var search by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    var session by remember { mutableStateOf<AuthSession?>(null) }
+    var userId by remember { mutableStateOf("") }
+    var chats by remember { mutableStateOf(emptyList<NexChat>()) }
+    var selectedChat by remember { mutableStateOf<NexChat?>(null) }
+    var messages by remember { mutableStateOf(emptyList<NexMessage>()) }
     var draft by remember { mutableStateOf("") }
-    var demoMessages by remember { mutableStateOf(listOf("Привет! Это предварительный макет переписки.", "Когда будет готов сервер, здесь появятся настоящие сообщения.")) }
+    var searchText by remember { mutableStateOf("") }
+    var foundUsers by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    var searchNotice by remember { mutableStateOf("") }
+    var searchBusy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun reloadChats() {
+        val active = session ?: return
+        val result = withContext(Dispatchers.IO) { SupabaseChat.listChats(active.accessToken, userId) }
+        if (result.success) chats = result.value.orEmpty()
+        else notice = result.message
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(
         primary = Accent, secondary = Cyan, background = Bg, surface = Panel,
         onBackground = Color.White, onSurface = Color.White
     )) {
         Box(Modifier.fillMaxSize().background(Bg)) {
-            Box(Modifier.fillMaxWidth().height(260.dp).background(
-                Brush.verticalGradient(listOf(Color(0xFF075A78).copy(alpha = .52f), Bg.copy(alpha = 0f)))
+            Box(Modifier.fillMaxWidth().height(250.dp).background(
+                Brush.verticalGradient(listOf(Color(0xFF075A78).copy(alpha = .45f), Bg.copy(alpha = 0f)))
             ))
             when (page) {
-                "login" -> EmailLogin(
-                    email = email, onEmailChange = { email = it },
-                    password = password, onPasswordChange = { password = it },
-                    isRegister = isRegister, onModeChange = { isRegister = it },
-                    busy = authBusy, message = authMessage,
-                    onSubmit = {
-                        val cleanEmail = email.trim()
-                        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
-                            authMessage = "Введи корректный адрес электронной почты."
-                        } else if (password.length < 8) {
-                            authMessage = "Пароль должен содержать минимум 8 символов."
-                        } else {
-                            authBusy = true
-                            authMessage = ""
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    if (isRegister) SupabaseAuth.signUp(cleanEmail, password)
-                                    else SupabaseAuth.signIn(cleanEmail, password)
-                                }
-                                authBusy = false
-                                authMessage = result.message
-                                if (result.success && result.session != null) {
-                                    signedInEmail = result.session.email.ifBlank { cleanEmail }
-                                    page = "home"
-                                }
+                "login" -> LoginScreen(
+                    email, { email = it }, password, { password = it },
+                    isRegister, { isRegister = it }, busy, notice
+                ) {
+                    val cleanEmail = email.trim()
+                    if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                        notice = "Введи корректный адрес электронной почты."
+                    } else if (password.length < 8) {
+                        notice = "Пароль должен содержать минимум 8 символов."
+                    } else {
+                        busy = true
+                        notice = ""
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                if (isRegister) SupabaseAuth.signUp(cleanEmail, password)
+                                else SupabaseAuth.signIn(cleanEmail, password)
                             }
+                            if (result.success && result.session != null) {
+                                val active = result.session
+                                val me = withContext(Dispatchers.IO) { SupabaseChat.currentUser(active.accessToken) }
+                                if (me.success && me.value != null) {
+                                    session = active
+                                    userId = me.value.id
+                                    notice = ""
+                                    page = "home"
+                                    val list = withContext(Dispatchers.IO) {
+                                        SupabaseChat.listChats(active.accessToken, me.value.id)
+                                    }
+                                    if (list.success) chats = list.value.orEmpty()
+                                    else notice = list.message
+                                } else notice = me.message
+                            } else notice = result.message
+                            busy = false
                         }
                     }
-                )
+                }
                 "home" -> HomeScreen(
-                    chats = chats, tab = tab, onTab = { tab = it },
-                    search = search, onSearch = { search = it },
-                    onOpenChat = { selectedChat = it; page = "chat" },
-                    onProfile = { page = "profile" },
-                    onCalls = { page = "calls" }
+                    chats = chats,
+                    onNewChat = { searchText = ""; foundUsers = emptyList(); searchNotice = ""; page = "users" },
+                    onOpenChat = { selectedChat = it; messages = emptyList(); page = "chat" },
+                    onProfile = { page = "profile" }
                 )
-                "chat" -> ChatScreen(
-                    chat = selectedChat,
-                    messages = demoMessages,
-                    draft = draft,
-                    onDraft = { draft = it },
-                    onSend = {
-                        if (draft.isNotBlank()) {
-                            demoMessages = demoMessages + draft.trim()
-                            draft = ""
+                "users" -> UserSearchScreen(
+                    query = searchText, onQuery = { searchText = it },
+                    users = foundUsers, message = searchNotice, busy = searchBusy,
+                    onSearch = {
+                        if (searchText.trim().length < 3) {
+                            searchNotice = "Введи минимум 3 символа."
+                        } else {
+                            searchBusy = true
+                            searchNotice = ""
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    SupabaseChat.findUsers(session!!.accessToken, searchText)
+                                }
+                                foundUsers = result.value.orEmpty()
+                                searchNotice = if (result.success && foundUsers.isEmpty()) "Никого не найдено." else result.message
+                                searchBusy = false
+                            }
+                        }
+                    },
+                    onSelect = { username ->
+                        searchBusy = true
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                SupabaseChat.createDirectChat(session!!.accessToken, username)
+                            }
+                            if (result.success && result.value != null) {
+                                val chat = NexChat(result.value, username, false, "")
+                                selectedChat = chat
+                                messages = emptyList()
+                                page = "chat"
+                            } else searchNotice = result.message
+                            searchBusy = false
                         }
                     },
                     onBack = { page = "home" }
                 )
-                "profile" -> SimplePage("Профиль", "Аккаунт NEXCHAT", onBack = { page = "home" }) {
-                    InfoCard("Электронная почта", signedInEmail.ifBlank { "Не указана" })
-                    InfoCard("Безопасность", "Не публикуй пароль и коды подтверждения.")
-                    InfoCard("Статус", "Режим предварительного просмотра")
+                "chat" -> {
+                    val active = session
+                    val chat = selectedChat
+                    if (active != null && chat != null) {
+                        LaunchedEffect(chat.id, active.accessToken) {
+                            while (true) {
+                                val result = withContext(Dispatchers.IO) {
+                                    SupabaseChat.loadMessages(active.accessToken, chat.id)
+                                }
+                                if (result.success) messages = result.value.orEmpty()
+                                delay(4000)
+                            }
+                        }
+                        ChatScreen(
+                            chat = chat, messages = messages, currentUserId = userId,
+                            draft = draft, onDraft = { draft = it },
+                            onSend = {
+                                val text = draft.trim()
+                                if (text.isNotEmpty()) {
+                                    draft = ""
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text)
+                                        }
+                                        if (!result.success) notice = result.message
+                                        else {
+                                            val updated = withContext(Dispatchers.IO) {
+                                                SupabaseChat.loadMessages(active.accessToken, chat.id)
+                                            }
+                                            if (updated.success) messages = updated.value.orEmpty()
+                                        }
+                                    }
+                                }
+                            },
+                            onBack = { page = "home"; notice = "" }
+                        )
+                    }
                 }
-                "calls" -> SimplePage("Звонки", "Здесь появятся аудио- и видеозвонки после подключения серверной инфраструктуры.", onBack = { page = "home" }) {
-                    InfoCard("Звонки", "Функция пока не подключена")
+                "profile" -> SimplePage("Профиль", "Настройки аккаунта NEXCHAT", { page = "home" }) {
+                    InfoCard("Электронная почта", session?.email ?: "Не указана")
+                    InfoCard("Ваш ID", userId)
+                    InfoCard("Приватность", "Контакты не загружаются с телефона. Поиск работает по профилям NEXCHAT.")
+                    TextButton(onClick = {
+                        session = null
+                        userId = ""
+                        chats = emptyList()
+                        selectedChat = null
+                        page = "login"
+                        notice = "Вы вышли из аккаунта."
+                    }) { Text("Выйти из аккаунта", color = Color(0xFFFF9A9A)) }
                 }
-                else -> EmailLogin(email, { email = it }, password, { password = it }, isRegister, { isRegister = it }, authBusy, authMessage, {})
+            }
+        }
+    }
+
+    LaunchedEffect(page, session?.accessToken, userId) {
+        if (page == "home" && session != null && userId.isNotBlank()) {
+            while (true) {
+                reloadChats()
+                delay(10000)
             }
         }
     }
 }
 
 @Composable
-private fun EmailLogin(
-    email: String, onEmailChange: (String) -> Unit,
-    password: String, onPasswordChange: (String) -> Unit,
-    isRegister: Boolean, onModeChange: (Boolean) -> Unit,
-    busy: Boolean, message: String, onSubmit: () -> Unit
+private fun LoginScreen(
+    email: String, onEmail: (String) -> Unit,
+    password: String, onPassword: (String) -> Unit,
+    isRegister: Boolean, onMode: (Boolean) -> Unit,
+    busy: Boolean, notice: String, onSubmit: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 26.dp),
@@ -176,32 +250,13 @@ private fun EmailLogin(
         Spacer(Modifier.height(42.dp))
         Text(if (isRegister) "Создать аккаунт" else "С возвращением", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Text("Бесплатный вход по электронной почте", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp, bottom = 22.dp))
-        OutlinedTextField(
-            value = email, onValueChange = onEmailChange, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Электронная почта", color = Muted) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            singleLine = true, enabled = !busy,
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF29364C), focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Cyan),
-            shape = RoundedCornerShape(18.dp)
-        )
+        OutlinedTextField(email, onEmail, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Электронная почта", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, enabled = !busy)
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(
-            value = password, onValueChange = onPasswordChange, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("Пароль (минимум 8 символов)", color = Muted) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            singleLine = true, enabled = !busy,
-            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF29364C), focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Cyan),
-            shape = RoundedCornerShape(18.dp)
-        )
-        if (message.isNotBlank()) {
-            Text(message, color = if (message.contains("выполнен") || message.contains("создан")) Green else Color(0xFFFFC477),
-                fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
-        }
+        OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Пароль (минимум 8 символов)", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, enabled = !busy, visualTransformation = PasswordVisualTransformation())
+        if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         Spacer(Modifier.height(22.dp))
-        GradientButton(if (busy) "Подожди…" else if (isRegister) "Зарегистрироваться" else "Войти",
-            onClick = if (busy) ({}) else onSubmit)
-        TextButton(onClick = { onModeChange(!isRegister) }, enabled = !busy) {
+        GradientButton(if (busy) "Подожди…" else if (isRegister) "Зарегистрироваться" else "Войти", !busy, onSubmit)
+        TextButton(onClick = { onMode(!isRegister) }, enabled = !busy) {
             Text(if (isRegister) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться", color = Cyan)
         }
         Text("При регистрации подтверди адрес по письму от Supabase.", color = Muted, fontSize = 10.sp)
@@ -210,94 +265,121 @@ private fun EmailLogin(
 
 @Composable
 private fun HomeScreen(
-    chats: List<ChatItem>, tab: String, onTab: (String) -> Unit,
-    search: String, onSearch: (String) -> Unit,
-    onOpenChat: (ChatItem) -> Unit, onProfile: () -> Unit, onCalls: () -> Unit
+    chats: List<NexChat>, onNewChat: () -> Unit,
+    onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("NEXCHAT", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
-                Text("ТВОЁ ОБЩЕНИЕ — БЛИЖЕ", color = Muted, fontSize = 9.sp, letterSpacing = 1.4.sp)
+                Text("ОБЩЕНИЕ БЕЗ ЛИШНЕГО СБОРА ДАННЫХ", color = Muted, fontSize = 9.sp)
             }
-            IconButton(onClick = onProfile) { Icon(Icons.Default.Settings, "Настройки", tint = Color.White) }
+            IconButton(onClick = onProfile) { Icon(Icons.Default.Settings, "Профиль", tint = Color.White) }
         }
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Истории", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("Скоро", color = Cyan, fontSize = 11.sp)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Сообщения", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            IconButton(onClick = onNewChat) { Icon(Icons.Default.Add, "Новый чат", tint = Cyan) }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            StoryAvatar("Вы", Color(0xFF6D63E9), true)
-            StoryAvatar("Аня", Color(0xFFCF7FAD))
-            StoryAvatar("Данил", Color(0xFF55A9C8))
-            StoryAvatar("София", Color(0xFFD68B78))
-            StoryAvatar("Илья", Color(0xFF8D82D7))
-        }
-        Spacer(Modifier.height(22.dp))
-        Text("Сообщения", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 22.dp))
-        OutlinedTextField(
-            value = search, onValueChange = onSearch, modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
-            placeholder = { Text("Поиск чатов", color = Muted) },
-            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
-            singleLine = true, shape = RoundedCornerShape(18.dp),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Accent, unfocusedBorderColor = Color(0xFF29364C), focusedTextColor = Color.White, unfocusedTextColor = Color.White)
-        )
-        Row(Modifier.padding(horizontal = 18.dp, vertical = 4.dp).clip(CircleShape).background(Panel).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            listOf("Все", "Непрочитанные", "Запросы").forEach { item ->
-                val active = tab == item
-                Box(Modifier.clip(CircleShape).background(if (active) Brush.horizontalGradient(listOf(Accent, Cyan)) else Brush.linearGradient(listOf(Panel, Panel))).clickable { onTab(item) }.padding(horizontal = 13.dp, vertical = 9.dp)) {
-                    Text(item, color = if (active) Color.White else Muted, fontSize = 10.sp)
+        if (chats.isEmpty()) {
+            Column(Modifier.fillMaxWidth().weight(1f).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Icon(Icons.Default.ChatBubble, null, tint = Accent, modifier = Modifier.size(48.dp))
+                Text("Пока нет переписок", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
+                Text("Нажми + и найди пользователя по имени.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp))
+                Spacer(Modifier.height(18.dp))
+                GradientButton("Найти пользователя", true, onNewChat)
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
+                items(chats, key = { it.id }) { chat ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { onOpenChat(chat) }.padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Avatar(chat.title, 52)
+                        Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                            Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text(if (chat.isGroup) "Групповой чат" else "Личная переписка", color = Muted, fontSize = 12.sp)
+                        }
+                    }
+                    HorizontalDivider(color = Color(0xFF1B2638))
                 }
             }
         }
-        val filtered = chats.filter {
-            (tab != "Непрочитанные" || it.unread > 0) &&
-            (tab != "Запросы") &&
-            (it.name.contains(search, true) || it.preview.contains(search, true))
-        }
-        LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 8.dp)) {
-            if (filtered.isEmpty()) item { Text(if (tab == "Запросы") "Запросов пока нет" else "Ничего не найдено", color = Muted, modifier = Modifier.padding(24.dp)) }
-            items(filtered) { chat -> ChatRow(chat) { onOpenChat(chat) } }
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp).clip(RoundedCornerShape(22.dp)).background(Panel).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Add, null, tint = Cyan)
-            Text("Новое сообщение", color = Muted, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
-            Box(Modifier.size(42.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Cyan))), contentAlignment = Alignment.Center) {
-                Icon(Icons.Default.ChatBubble, null, tint = Color.White)
-            }
-        }
         NavigationBar(containerColor = Color(0xFF080F1C)) {
-            NavigationBarItem(selected = true, onClick = { }, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Чаты") })
-            NavigationBarItem(selected = false, onClick = onCalls, icon = { Icon(Icons.Default.Call, null) }, label = { Text("Звонки") })
+            NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Чаты") })
             NavigationBarItem(selected = false, onClick = onProfile, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Профиль") })
         }
     }
 }
 
 @Composable
-private fun ChatScreen(chat: ChatItem?, messages: List<String>, draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit) {
+private fun UserSearchScreen(
+    query: String, onQuery: (String) -> Unit,
+    users: List<Pair<String, String>>, message: String, busy: Boolean,
+    onSearch: () -> Unit, onSelect: (String) -> Unit, onBack: () -> Unit
+) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            Text("Новая переписка", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Найди человека по имени или @нику NEXCHAT.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp, top = 8.dp, bottom = 14.dp))
+        OutlinedTextField(
+            value = query, onValueChange = onQuery, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Имя пользователя или ник") },
+            leadingIcon = { Icon(Icons.Default.Search, null, tint = Muted) },
+            singleLine = true
+        )
+        Spacer(Modifier.height(10.dp))
+        GradientButton(if (busy) "Подожди…" else "Найти", !busy, onSearch)
+        if (message.isNotBlank()) Text(message, color = Color(0xFFFFC477), fontSize = 12.sp, modifier = Modifier.padding(12.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            items(users, key = { it.first }) { user ->
+                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { onSelect(user.first) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(user.second, 44)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(user.second, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("@${user.first}", color = Cyan, fontSize = 12.sp)
+                    }
+                    Text("Написать", color = Cyan, fontSize = 12.sp)
+                }
+                HorizontalDivider(color = Color(0xFF1B2638))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatScreen(
+    chat: NexChat, messages: List<NexMessage>, currentUserId: String,
+    draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit
+) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
-            Avatar(chat?.name ?: "?", chat?.color ?: Accent, 44)
+            Avatar(chat.title, 42)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                Text(chat?.name ?: "Чат", color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text(if (chat?.online == true) "В сети" else "Предварительный просмотр", color = if (chat?.online == true) Green else Muted, fontSize = 11.sp)
+                Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                Text("Сообщения синхронизируются с сервером", color = Green, fontSize = 10.sp)
             }
-            IconButton(onClick = { }) { Icon(Icons.Default.Call, "Позвонить", tint = Cyan) }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
-        Text("Это демонстрационная переписка. Сообщения пока не отправляются другим пользователям.", color = Color(0xFFDFB56B), fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(12.dp))
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-            items(messages) { message ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text(message, color = Color.White, fontSize = 13.sp, modifier = Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(listOf(Accent.copy(alpha = .9f), Color(0xFF344A8A)))).padding(13.dp))
+        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+            items(messages, key = { it.id }) { message ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
+                    Text(
+                        message.body, color = Color.White, fontSize = 14.sp,
+                        modifier = Modifier.widthIn(max = 290.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(if (message.senderId == currentUserId) Brush.horizontalGradient(listOf(Accent, Color(0xFF344A8A))) else Brush.horizontalGradient(listOf(Panel, Panel)))
+                            .padding(13.dp)
+                    )
                 }
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Panel).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Accent, unfocusedBorderColor = Panel, focusedTextColor = Color.White, unfocusedTextColor = Color.White))
-            IconButton(onClick = onSend) { Icon(Icons.Default.Send, "Добавить в предпросмотр", tint = Cyan) }
+            OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp))
+            IconButton(onClick = onSend) { Icon(Icons.Default.Send, "Отправить", tint = Cyan) }
         }
     }
 }
@@ -323,51 +405,20 @@ private fun InfoCard(title: String, value: String) {
 }
 
 @Composable
-private fun StoryAvatar(name: String, color: Color, own: Boolean = false) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(58.dp)) {
-        Box {
-            Avatar(name, color, 54)
-            if (own) Box(Modifier.align(Alignment.BottomEnd).size(18.dp).clip(CircleShape).background(Cyan), contentAlignment = Alignment.Center) { Text("+", color = Color.White, fontSize = 13.sp) }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(name, color = Muted, fontSize = 10.sp, maxLines = 1)
+private fun Avatar(name: String, size: Int) {
+    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Cyan))), contentAlignment = Alignment.Center) {
+        Text(name.take(1).uppercase(), color = Color.White, fontSize = (size / 2.5).sp, fontWeight = FontWeight.Bold)
     }
 }
 
 @Composable
-private fun Avatar(name: String, color: Color, size: Int) {
-    Box(Modifier.size(size.dp).clip(CircleShape).background(Brush.linearGradient(listOf(color, Accent))), contentAlignment = Alignment.Center) {
-        Text(name.take(1), color = Color.White, fontSize = (size / 2.5).sp, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun ChatRow(chat: ChatItem, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box {
-            Avatar(chat.name, chat.color, 52)
-            if (chat.online) Box(Modifier.align(Alignment.BottomEnd).size(13.dp).clip(CircleShape).background(Green).padding(2.dp).clip(CircleShape).background(Bg))
-        }
-        Column(Modifier.weight(1f).padding(start = 13.dp)) {
-            Text(chat.name, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(chat.preview, color = Muted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        Column(horizontalAlignment = Alignment.End) {
-            Text(chat.time, color = Muted, fontSize = 10.sp)
-            if (chat.unread > 0) {
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.size(19.dp).clip(CircleShape).background(Brush.horizontalGradient(listOf(Accent, Cyan))), contentAlignment = Alignment.Center) {
-                    Text(chat.unread.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GradientButton(label: String, onClick: () -> Unit) {
-    Box(Modifier.fillMaxWidth().height(54.dp).clip(RoundedCornerShape(18.dp)).background(Brush.horizontalGradient(listOf(Accent, Cyan))).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+private fun GradientButton(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(18.dp))
+            .background(Brush.horizontalGradient(listOf(Accent, Cyan)))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
         Text(label, color = Color.White, fontWeight = FontWeight.Bold)
     }
 }
