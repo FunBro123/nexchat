@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.util.UUID
 
 data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
@@ -15,7 +16,12 @@ data class NexMessage(
     val chatId: String,
     val senderId: String,
     val body: String,
-    val createdAt: String
+    val createdAt: String,
+    val messageType: String = "text",
+    val attachmentPath: String? = null,
+    val attachmentName: String? = null,
+    val attachmentMime: String? = null,
+    val attachmentSize: Long? = null
 )
 data class ChatApiResult<T>(val success: Boolean, val value: T? = null, val message: String = "")
 
@@ -245,6 +251,99 @@ object SupabaseChat {
         }
     }
 
+
+    fun uploadChatMedia(accessToken: String, chatId: String, userId: String, bytes: ByteArray, fileName: String, mimeType: String): ChatApiResult<String> {
+        return try {
+            if (bytes.isEmpty() || bytes.size > 50 * 1024 * 1024) {
+                return ChatApiResult(false, message = "Файл должен быть размером не более 50 МБ.")
+            }
+            val allowed = mimeType.startsWith("image/") || mimeType in listOf(
+                "video/mp4", "video/webm", "video/quicktime", "application/pdf", "text/plain",
+                "application/zip",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+            if (!allowed) return ChatApiResult(false, message = "Этот тип файла пока не поддерживается.")
+            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
+                .replace(Regex("[^A-Za-z0-9._-]"), "_").take(90).ifBlank { "attachment" }
+            val objectPath = "$chatId/$userId/${UUID.randomUUID()}-$safeName"
+            val url = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/chat-media/" +
+                objectPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") })
+            val connection = url.openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.connectTimeout = 15000
+                connection.readTimeout = 60000
+                connection.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                connection.setRequestProperty("Authorization", "Bearer $accessToken")
+                connection.setRequestProperty("Content-Type", mimeType)
+                connection.setRequestProperty("x-upsert", "false")
+                connection.outputStream.use { it.write(bytes) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+                else ChatApiResult(true, objectPath)
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить файл. Проверь подключение.")
+        }
+    }
+
+    fun createChatMediaSignedUrl(accessToken: String, objectPath: String): ChatApiResult<String> {
+        return try {
+            val encoded = objectPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+            val (code, raw) = request("POST", "/storage/v1/object/sign/chat-media/$encoded", accessToken,
+                JSONObject().put("expiresIn", 3600).toString())
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else {
+                val signed = JSONObject(raw).optString("signedURL")
+                val absolute = if (signed.startsWith("http")) signed else BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1" + signed
+                if (signed.isBlank()) ChatApiResult(false, message = "Не удалось получить ссылку на файл.")
+                else ChatApiResult(true, absolute)
+            }
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось получить защищённую ссылку на файл.")
+        }
+    }
+
+    fun sendAttachment(
+        accessToken: String, chatId: String, senderId: String, path: String,
+        fileName: String, mimeType: String, size: Long
+    ): ChatApiResult<NexMessage> {
+        return try {
+            val type = when {
+                mimeType.startsWith("image/") -> "image"
+                mimeType.startsWith("video/") -> "video"
+                mimeType.startsWith("audio/") -> "audio"
+                else -> "file"
+            }
+            val body = JSONObject()
+                .put("chat_id", chatId).put("sender_id", senderId)
+                .put("body", fileName).put("message_type", type)
+                .put("attachment_path", path).put("attachment_name", fileName)
+                .put("attachment_mime", mimeType).put("attachment_size", size)
+                .toString()
+            val (code, raw) = request("POST", "/rest/v1/messages", accessToken, body, "return=representation")
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val item = JSONArray(raw).optJSONObject(0)
+                ?: return ChatApiResult(false, message = "Сервер не подтвердил отправку файла.")
+            ChatApiResult(true, NexMessage(
+                item.optString("id"), item.optString("chat_id"), item.optString("sender_id"),
+                item.optString("body"), item.optString("created_at"), item.optString("message_type"),
+                item.optString("attachment_path").takeIf { it.isNotBlank() },
+                item.optString("attachment_name").takeIf { it.isNotBlank() },
+                item.optString("attachment_mime").takeIf { it.isNotBlank() },
+                item.optLong("attachment_size").takeIf { it > 0 }
+            ))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось отправить вложение.")
+        }
+    }
+
     fun listChats(accessToken: String, userId: String): ChatApiResult<List<NexChat>> {
         return try {
         val uid = URLEncoder.encode(userId, "UTF-8")
@@ -269,7 +368,7 @@ object SupabaseChat {
     fun loadMessages(accessToken: String, chatId: String): ChatApiResult<List<NexMessage>> {
         return try {
         val id = URLEncoder.encode(chatId, "UTF-8")
-        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at&chat_id=eq.$id&order=created_at.asc&limit=100"
+        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&chat_id=eq.$id&order=created_at.asc&limit=100"
         val (code, raw) = request("GET", path, accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val array = JSONArray(raw)
@@ -278,7 +377,11 @@ object SupabaseChat {
             NexMessage(
                 item.optString("id"), item.optString("chat_id"),
                 item.optString("sender_id"), item.optString("body"),
-                item.optString("created_at")
+                item.optString("created_at"), item.optString("message_type", "text"),
+                item.optString("attachment_path").takeIf { it.isNotBlank() },
+                item.optString("attachment_name").takeIf { it.isNotBlank() },
+                item.optString("attachment_mime").takeIf { it.isNotBlank() },
+                item.optLong("attachment_size").takeIf { it > 0 }
             )
         }
         ChatApiResult(true, messages)
