@@ -6,6 +6,10 @@ import android.content.Intent
 import android.media.MediaRecorder
 import android.media.MediaPlayer
 import java.util.UUID
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -65,6 +69,22 @@ private val Green = Color(0xFF45D69A)
 private val hiddenChatTitles = setOf("александр", "данил", "наши", "софия")
 private fun visibleChats(chats: List<NexChat>): List<NexChat> =
     chats.filterNot { it.title.trim().lowercase() in hiddenChatTitles }
+
+private fun chatTimeLabel(value: String): String {
+    return runCatching {
+        val raw = value.take(19)
+        val parser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+            isLenient = false
+        }
+        val date = parser.parse(raw) ?: return@runCatching ""
+        val now = java.util.Calendar.getInstance()
+        val messageDay = java.util.Calendar.getInstance().apply { time = date }
+        val pattern = if (now.get(java.util.Calendar.YEAR) == messageDay.get(java.util.Calendar.YEAR) &&
+            now.get(java.util.Calendar.DAY_OF_YEAR) == messageDay.get(java.util.Calendar.DAY_OF_YEAR)) "HH:mm" else "dd.MM"
+        SimpleDateFormat(pattern, Locale.getDefault()).format(date)
+    }.getOrDefault("")
+}
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -926,7 +946,11 @@ private fun HomeScreen(
                     ) {
                         if (!chat.avatarUrl.isNullOrBlank()) AsyncImage(model = chat.avatarUrl, contentDescription = "Фото ${chat.title}", modifier = Modifier.size(52.dp).clip(CircleShape)) else Avatar(chat.title, 52)
                         Column(Modifier.weight(1f).padding(start = 13.dp)) {
-                            Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                                val timeLabel = chatTimeLabel(chat.updatedAt)
+                                if (timeLabel.isNotBlank()) Text(timeLabel, color = Muted, fontSize = 10.sp)
+                            }
                             Text(if (chat.isGroup) "Групповой чат" else "Личная переписка", color = Muted, fontSize = 12.sp)
                         }
                     }
