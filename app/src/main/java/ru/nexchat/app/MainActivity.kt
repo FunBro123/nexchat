@@ -1053,6 +1053,7 @@ private fun NexChatApp() {
                             accepted = callAccepted,
                             status = callStatus,
                              groupCall = activeGroupCall,
+                             currentUserId = userId,
                              groupParticipants = groupCallParticipants,
                              groupPeerStates = groupPeerStates.toMap(),
                              groupMemberNames = groupMemberNames.toMap(),
@@ -2126,6 +2127,7 @@ private fun CallScreen(
     title: String,
     video: Boolean,
     groupCall: Boolean,
+    currentUserId: String,
     groupParticipants: List<NexGroupCallParticipant>,
     groupPeerStates: Map<String, String>,
     groupMemberNames: Map<String, String>,
@@ -2160,7 +2162,7 @@ private fun CallScreen(
                 Text("Участники звонка", color = Cyan, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                 LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(groupParticipants, key = { it.userId }) { participant ->
-                        val isSelf = participant.userId == groupParticipants.firstOrNull { it.status == "joined" }?.userId
+                        val isSelf = participant.userId == currentUserId
                         val state = if (isSelf) "Вы в звонке" else groupPeerStates[participant.userId] ?: when (participant.status) {
                             "invited" -> "Ожидает ответа"
                             "joined" -> "Подключается…"
