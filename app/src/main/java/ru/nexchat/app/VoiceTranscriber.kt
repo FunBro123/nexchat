@@ -10,6 +10,8 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
 import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
@@ -37,13 +39,19 @@ object VoiceTranscriber {
     private const val TARGET_SAMPLE_RATE = 16000
     private const val MAX_AUDIO_BYTES = 30L * 1024L * 1024L
 
+    // Keep the native recognizer alive between voice messages.
+    private val recognizerMutex = Mutex()
+    private val modelMutex = Mutex()
+    @Volatile private var cachedRecognizer: OfflineRecognizer? = null
+    @Volatile private var cachedRecognizerPath: String? = null
+
     suspend fun transcribe(
         context: Context,
         signedAudioUrl: String,
         onProgress: (String) -> Unit = {}
     ): String = withContext(Dispatchers.IO) {
         require(signedAudioUrl.startsWith("https://")) { "Небезопасная ссылка на аудио." }
-        val model = ensureModel(context, onProgress)
+        val model = modelMutex.withLock { ensureModel(context, onProgress) }
         report(onProgress, "Загружаю голосовое сообщение…")
         val audioFile = downloadAudio(signedAudioUrl)
         try {
@@ -51,17 +59,8 @@ object VoiceTranscriber {
             val samples = decodeToMono16k(audioFile)
             if (samples.isEmpty()) throw IllegalStateException("В голосовом сообщении не найден звук.")
             report(onProgress, "Распознаю русскую речь…")
-            val modelConfig = OfflineModelConfig(
-                transducer = OfflineTransducerModelConfig(
-                    encoder = File(model, "encoder.int8.onnx").absolutePath,
-                    decoder = File(model, "decoder.onnx").absolutePath,
-                    joiner = File(model, "joiner.int8.onnx").absolutePath
-                ),
-                tokens = File(model, "tokens.txt").absolutePath,
-                numThreads = max(1, min(4, Runtime.getRuntime().availableProcessors() / 2)),
-            )
-            val recognizer = OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = modelConfig))
-            try {
+            recognizerMutex.withLock {
+                val recognizer = getOrCreateRecognizer(model)
                 val stream = recognizer.createStream()
                 try {
                     stream.acceptWaveform(samples, TARGET_SAMPLE_RATE)
@@ -74,12 +73,29 @@ object VoiceTranscriber {
                 } finally {
                     stream.release()
                 }
-            } finally {
-                recognizer.release()
             }
         } finally {
             audioFile.delete()
         }
+    }
+
+    private fun getOrCreateRecognizer(model: File): OfflineRecognizer {
+        val modelPath = model.absolutePath
+        cachedRecognizer?.let { if (cachedRecognizerPath == modelPath) return it }
+
+        val modelConfig = OfflineModelConfig(
+            transducer = OfflineTransducerModelConfig(
+                encoder = File(model, "encoder.int8.onnx").absolutePath,
+                decoder = File(model, "decoder.onnx").absolutePath,
+                joiner = File(model, "joiner.int8.onnx").absolutePath
+            ),
+            tokens = File(model, "tokens.txt").absolutePath,
+            numThreads = min(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1),
+        )
+        val recognizer = OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = modelConfig))
+        cachedRecognizer = recognizer
+        cachedRecognizerPath = modelPath
+        return recognizer
     }
 
     private suspend fun report(callback: (String) -> Unit, message: String) {
