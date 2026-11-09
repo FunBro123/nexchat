@@ -846,7 +846,7 @@ private fun HomeScreen(
                         Modifier.fillMaxWidth().clickable { onOpenChat(chat) }.padding(horizontal = 20.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Avatar(chat.title, 52)
+                        if (!chat.avatarUrl.isNullOrBlank()) AsyncImage(model = chat.avatarUrl, contentDescription = "Фото ${chat.title}", modifier = Modifier.size(52.dp).clip(CircleShape)) else Avatar(chat.title, 52)
                         Column(Modifier.weight(1f).padding(start = 13.dp)) {
                             Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
                             Text(if (chat.isGroup) "Групповой чат" else "Личная переписка", color = Muted, fontSize = 12.sp)
