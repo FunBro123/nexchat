@@ -275,34 +275,61 @@ object SupabaseChat {
     }
 
 
-    fun uploadChatMedia(accessToken: String, chatId: String, userId: String, bytes: ByteArray, fileName: String, mimeType: String): ChatApiResult<String> {
+    fun uploadChatMedia(
+        accessToken: String, chatId: String, userId: String,
+        input: java.io.InputStream, contentLength: Long,
+        fileName: String, mimeType: String
+    ): ChatApiResult<String> {
         return try {
-            if (bytes.isEmpty() || bytes.size > 50 * 1024 * 1024) {
+            if (contentLength < 0 || contentLength > 50L * 1024 * 1024) {
                 return ChatApiResult(false, message = "Файл должен быть размером не более 50 МБ.")
             }
-            val allowed = mimeType.startsWith("image/") || mimeType in listOf(
-                "video/mp4", "video/webm", "video/quicktime", "audio/mp4", "application/pdf", "text/plain",
-                "application/zip",
+            val allowed = mimeType.startsWith("image/") || mimeType.startsWith("audio/") ||
+                mimeType.startsWith("video/") || mimeType in listOf(
+                "application/octet-stream", "application/pdf", "text/plain", "text/csv",
+                "application/zip", "application/x-7z-compressed", "application/x-rar-compressed",
+                "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             )
             if (!allowed) return ChatApiResult(false, message = "Этот тип файла пока не поддерживается.")
-            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\')
+            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\\\')
                 .replace(Regex("[^A-Za-z0-9._-]"), "_").take(90).ifBlank { "attachment" }
             val objectPath = "$chatId/$userId/${UUID.randomUUID()}-$safeName"
-            val url = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/chat-media/" +
+            val projectId = BuildConfig.SUPABASE_URL.substringAfter("https://").substringBefore(".")
+            val url = URL("https://$projectId.storage.supabase.co/storage/v1/object/chat-media/" +
                 objectPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") })
             val connection = url.openConnection() as HttpURLConnection
             try {
                 connection.requestMethod = "POST"
                 connection.doOutput = true
                 connection.connectTimeout = 15000
-                connection.readTimeout = 60000
+                connection.readTimeout = 120000
                 connection.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
                 connection.setRequestProperty("Authorization", "Bearer $accessToken")
                 connection.setRequestProperty("Content-Type", mimeType)
                 connection.setRequestProperty("x-upsert", "false")
-                connection.outputStream.use { it.write(bytes) }
+                if (contentLength > 0) connection.setFixedLengthStreamingMode(contentLength)
+                else connection.setChunkedStreamingMode(256 * 1024)
+                input.use { source ->
+                    connection.outputStream.use { target ->
+                        val buffer = ByteArray(64 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val count = source.read(buffer)
+                            if (count < 0) break
+                            copied += count
+                            if (copied > 50L * 1024 * 1024 || (contentLength > 0 && copied > contentLength)) {
+                                throw IllegalArgumentException("Размер файла превышает допустимый предел.")
+                            }
+                            target.write(buffer, 0, count)
+                        }
+                        if (contentLength > 0 && copied != contentLength) {
+                            throw java.io.IOException("Файл прочитан не полностью.")
+                        }
+                    }
+                }
                 val code = connection.responseCode
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -311,8 +338,9 @@ object SupabaseChat {
             } finally {
                 connection.disconnect()
             }
-        } catch (_: Exception) {
-            ChatApiResult(false, message = "Не удалось загрузить файл. Проверь подключение.")
+        } catch (error: Exception) {
+            ChatApiResult(false, message = error.message?.takeIf { it.isNotBlank() }
+                ?: "Не удалось загрузить файл. Проверь подключение.")
         }
     }
 
@@ -424,6 +452,34 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось загрузить список чатов.")
         }
     }
+    fun loadNewMessages(accessToken: String, chatId: String, after: NexMessage): ChatApiResult<List<NexMessage>> {
+        return try {
+            val id = URLEncoder.encode(chatId, "UTF-8")
+            val timestamp = after.createdAt
+            val messageId = after.id
+            val expression = "or=(created_at.gt.$timestamp,and(created_at.eq.$timestamp,id.gt.$messageId))"
+            val filter = URLEncoder.encode(expression.substringAfter("="), "UTF-8")
+            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&chat_id=eq.$id&or=$filter&order=created_at.asc,id.asc&limit=100"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val rows = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                NexMessage(
+                    item.optString("id"), item.optString("chat_id"), item.optString("sender_id"),
+                    item.optString("body"), item.optString("created_at"), item.optString("message_type", "text"),
+                    item.optString("attachment_path").takeIf { it.isNotBlank() },
+                    item.optString("attachment_name").takeIf { it.isNotBlank() },
+                    item.optString("attachment_mime").takeIf { it.isNotBlank() },
+                    item.optLong("attachment_size").takeIf { it > 0 }
+                )
+            }
+            ChatApiResult(true, rows)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось проверить новые сообщения.")
+        }
+    }
+
     fun loadMessages(accessToken: String, chatId: String, offset: Int = 0, beforeMessage: NexMessage? = null): ChatApiResult<List<NexMessage>> {
         return try {
         val id = URLEncoder.encode(chatId, "UTF-8")
