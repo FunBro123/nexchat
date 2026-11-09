@@ -279,7 +279,7 @@ private fun NexChatApp() {
                     return@launch
                 }
                 activeCallId = newCallId
-                callStartedAtMillis = System.currentTimeMillis()
+                callStartedAtMillis = 0L
                 callWasConnected = false
                 activeCallChatId = chat.id
                 activeCallPeerId = peer.value
@@ -371,9 +371,9 @@ private fun NexChatApp() {
             },
             onState = {
                 callStatus = it
-                if (it == "Соединение установлено") {
+                if (it == "Соединение установлено" && !callWasConnected) {
                     callWasConnected = true
-                    if (callStartedAtMillis <= 0L) callStartedAtMillis = System.currentTimeMillis()
+                    callStartedAtMillis = System.currentTimeMillis()
                 }
             },
             onRemoteVideo = { remoteVideoTrack = it }
@@ -419,8 +419,6 @@ private fun NexChatApp() {
                             ended = true
                         } else {
                             if (signal.signalType == "answer") {
-                                callWasConnected = true
-                                callStartedAtMillis = System.currentTimeMillis()
                                 withContext(Dispatchers.IO) {
                                     SupabaseChat.updateCallHistoryStatus(active.accessToken, callId, "ongoing")
                                 }
