@@ -7,7 +7,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 data class NexUser(val id: String, val email: String)
-data class NexProfile(val username: String, val displayName: String)
+data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
 data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String)
 data class NexMessage(
     val id: String,
@@ -59,6 +59,44 @@ object SupabaseChat {
             ?: "Ошибка сервера ($code)."
     }
 
+    fun uploadAvatar(accessToken: String, userId: String, bytes: ByteArray, mimeType: String): ChatApiResult<String> {
+        return try {
+            if (bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) {
+                return ChatApiResult(false, message = "Фото должно быть не больше 5 МБ.")
+            }
+            if (mimeType !in listOf("image/jpeg", "image/png", "image/webp")) {
+                return ChatApiResult(false, message = "Поддерживаются JPG, PNG и WebP.")
+            }
+            val objectPath = "$userId/avatar." + when (mimeType) {
+                "image/png" -> "png"
+                "image/webp" -> "webp"
+                else -> "jpg"
+            }
+            val url = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/avatars/" + objectPath)
+            val connection = (url.openConnection() as HttpURLConnection)
+            try {
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.connectTimeout = 15000
+                connection.readTimeout = 30000
+                connection.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                connection.setRequestProperty("Authorization", "Bearer $accessToken")
+                connection.setRequestProperty("Content-Type", mimeType)
+                connection.setRequestProperty("x-upsert", "true")
+                connection.outputStream.use { it.write(bytes) }
+                val code = connection.responseCode
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+                else ChatApiResult(true, objectPath)
+            } finally {
+                connection.disconnect()
+            }
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить фото. Проверь интернет.")
+        }
+    }
+
     fun currentUser(accessToken: String): ChatApiResult<NexUser> {
         return try {
         val (code, raw) = request("GET", "/auth/v1/user", accessToken)
@@ -72,17 +110,17 @@ object SupabaseChat {
     fun getMyProfile(accessToken: String, userId: String): ChatApiResult<NexProfile> {
         return try {
             val id = URLEncoder.encode(userId, "UTF-8")
-            val (code, raw) = request("GET", "/rest/v1/profiles?select=username,display_name&id=eq.$id&limit=1", accessToken)
+            val (code, raw) = request("GET", "/rest/v1/profiles?select=username,display_name,avatar_path&id=eq.$id&limit=1", accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
                 ?: return ChatApiResult(false, message = "Профиль ещё не создан.")
-            ChatApiResult(true, NexProfile(item.optString("username"), item.optString("display_name")))
+            ChatApiResult(true, NexProfile(item.optString("username"), item.optString("display_name"), item.optString("avatar_path").takeIf { it.isNotBlank() }))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось загрузить профиль.")
         }
     }
 
-    fun updateMyProfile(accessToken: String, userId: String, username: String, displayName: String): ChatApiResult<NexProfile> {
+    fun updateMyProfile(accessToken: String, userId: String, username: String, displayName: String, avatarPath: String?): ChatApiResult<NexProfile> {
         return try {
             val cleanUsername = username.trim()
             val cleanName = displayName.trim()
@@ -93,7 +131,7 @@ object SupabaseChat {
                 return ChatApiResult(false, message = "Имя должно содержать от 1 до 40 символов.")
             }
             val id = URLEncoder.encode(userId, "UTF-8")
-            val body = JSONObject().put("username", cleanUsername).put("display_name", cleanName).toString()
+            val body = JSONObject().put("username", cleanUsername).put("display_name", cleanName).put("avatar_path", avatarPath).toString()
             val (code, raw) = request("PATCH", "/rest/v1/profiles?id=eq.$id", accessToken, body, "return=representation")
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
