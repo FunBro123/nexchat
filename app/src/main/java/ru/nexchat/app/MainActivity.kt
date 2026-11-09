@@ -202,6 +202,8 @@ private fun NexChatApp() {
     var chatCallHistory by remember { mutableStateOf(emptyList<NexCallHistory>()) }
     var callEngine by remember { mutableStateOf<NexRtcEngine?>(null) }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    var callMicrophoneEnabled by remember { mutableStateOf(true) }
+    var callCameraEnabled by remember { mutableStateOf(true) }
     val processedCallSignalIds = remember { mutableStateListOf<String>() }
     var profileUsername by remember { mutableStateOf("") }
     var profileDisplayName by remember { mutableStateOf("") }
@@ -304,6 +306,8 @@ private fun NexChatApp() {
         incomingOffer = null
         incomingCall = false
         callAccepted = false
+        callMicrophoneEnabled = true
+        callCameraEnabled = true
         page = if (selectedChat != null) "chat" else "home"
     }
 
@@ -365,11 +369,19 @@ private fun NexChatApp() {
                     if (!result.success) callStatus = result.message
                 }
             },
-            onState = { callStatus = it },
+            onState = {
+                callStatus = it
+                if (it == "Соединение установлено") {
+                    callWasConnected = true
+                    if (callStartedAtMillis <= 0L) callStartedAtMillis = System.currentTimeMillis()
+                }
+            },
             onRemoteVideo = { remoteVideoTrack = it }
         )
         callEngine = engine
         engine.start(activeCallVideo)
+        engine.setMicrophoneEnabled(callMicrophoneEnabled)
+        engine.setCameraEnabled(callCameraEnabled)
         val firstOffer = incomingOffer
         if (incomingCall && firstOffer != null) {
             engine.handleSignal("offer", firstOffer.payload)
@@ -874,10 +886,22 @@ private fun NexChatApp() {
                             status = callStatus,
                             remoteVideoTrack = remoteVideoTrack,
                             eglContext = callEngine?.eglContext,
+                            microphoneEnabled = callMicrophoneEnabled,
+                            cameraEnabled = callCameraEnabled,
+                            onToggleMicrophone = {
+                                callMicrophoneEnabled = !callMicrophoneEnabled
+                                callEngine?.setMicrophoneEnabled(callMicrophoneEnabled)
+                            },
+                            onToggleCamera = {
+                                callCameraEnabled = !callCameraEnabled
+                                callEngine?.setCameraEnabled(callCameraEnabled)
+                            },
                             onAccept = {
                                 callAccepted = true
-                                callWasConnected = true
-                                callStartedAtMillis = System.currentTimeMillis()
+                                callWasConnected = false
+                                callStartedAtMillis = 0L
+                                callMicrophoneEnabled = true
+                                callCameraEnabled = true
                                 callStatus = "Подключаемся…"
                                 val active = session
                                 if (active != null) scope.launch(Dispatchers.IO) {
@@ -1907,6 +1931,10 @@ private fun CallScreen(
     status: String,
     remoteVideoTrack: VideoTrack?,
     eglContext: EglBase.Context?,
+    microphoneEnabled: Boolean,
+    cameraEnabled: Boolean,
+    onToggleMicrophone: () -> Unit,
+    onToggleCamera: () -> Unit,
     onAccept: () -> Unit,
     onReject: () -> Unit,
     onHangup: () -> Unit
@@ -1960,6 +1988,44 @@ private fun CallScreen(
                 ) { Text("Ответить") }
             }
         } else {
+            if (accepted) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = onToggleMicrophone,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (microphoneEnabled) Color.White else Color(0xFFFF8795)
+                        )
+                    ) {
+                        Icon(
+                            if (microphoneEnabled) Icons.Default.Mic else Icons.Default.MicOff,
+                            contentDescription = null
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (microphoneEnabled) "Микрофон" else "Выключен")
+                    }
+                    if (video) {
+                        OutlinedButton(
+                            onClick = onToggleCamera,
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (cameraEnabled) Color.White else Color(0xFFFF8795)
+                            )
+                        ) {
+                            Icon(
+                                if (cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                                contentDescription = null
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (cameraEnabled) "Камера" else "Выключена")
+                        }
+                    }
+                }
+            }
             Button(
                 onClick = onHangup,
                 modifier = Modifier.fillMaxWidth(),
