@@ -472,6 +472,8 @@ private fun NexChatApp() {
                         ChatScreen(
                             chat = chat, messages = messages, currentUserId = userId, accessToken = active.accessToken,
                             draft = draft, onDraft = { draft = it },
+                            onAudioCall = { startDirectCall(chat, false) },
+                            onVideoCall = { startDirectCall(chat, true) },
                             onOpenAttachment = { message ->
                                 val objectPath = message.attachmentPath
                                 if (objectPath.isNullOrBlank()) notice = "У этого сообщения нет файла."
@@ -961,13 +963,32 @@ private fun GroupManageScreen(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, currentUserId: String, accessToken: String,
     draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
-    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit, onManage: (() -> Unit)? = null
+    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit,
+    onAudioCall: () -> Unit, onVideoCall: () -> Unit, onManage: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var pendingVideoCall by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recording by remember { mutableStateOf(false) }
     var recordNotice by remember { mutableStateOf("") }
+    val callPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions.values.all { it }) {
+            if (pendingVideoCall) onVideoCall() else onAudioCall()
+        } else {
+            recordNotice = "Для звонка нужно разрешить доступ к микрофону${if (pendingVideoCall) " и камере" else ""}."
+        }
+    }
+    fun requestCall(video: Boolean) {
+        pendingVideoCall = video
+        val required = if (video) arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
+            else arrayOf(android.Manifest.permission.RECORD_AUDIO)
+        if (required.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            if (video) onVideoCall() else onAudioCall()
+        } else callPermissionLauncher.launch(required)
+    }
     val microphonePermission = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -1016,6 +1037,14 @@ private fun ChatScreen(
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
                 Text(if (chat.isGroup) "Групповой чат" else "Сообщения синхронизируются с сервером", color = Green, fontSize = 10.sp)
+            }
+            if (!chat.isGroup) {
+                IconButton(onClick = { requestCall(false) }, enabled = !recording) {
+                    Icon(Icons.Default.Call, "Аудиозвонок", tint = Cyan)
+                }
+                IconButton(onClick = { requestCall(true) }, enabled = !recording) {
+                    Icon(Icons.Default.Videocam, "Видеозвонок", tint = Cyan)
+                }
             }
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
