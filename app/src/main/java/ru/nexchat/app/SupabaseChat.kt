@@ -281,7 +281,7 @@ object SupabaseChat {
         fileName: String, mimeType: String
     ): ChatApiResult<String> {
         return try {
-            if (contentLength < 0 || contentLength > 50L * 1024 * 1024) {
+            if (contentLength > 50L * 1024 * 1024) {
                 return ChatApiResult(false, message = "Файл должен быть размером не более 50 МБ.")
             }
             val allowed = mimeType.startsWith("image/") || mimeType.startsWith("audio/") ||
