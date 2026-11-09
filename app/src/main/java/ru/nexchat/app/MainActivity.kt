@@ -322,6 +322,27 @@ private fun NexChatApp() {
                                     } else notice = signed.message
                                 }
                             },
+                            onVoiceReady = { voiceFile ->
+                                scope.launch {
+                                    notice = "Отправляю голосовое сообщение…"
+                                    val bytes = withContext(Dispatchers.IO) { voiceFile.readBytes() }
+                                    val name = voiceFile.name
+                                    val uploaded = withContext(Dispatchers.IO) {
+                                        SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, bytes, name, "audio/mp4")
+                                    }
+                                    if (uploaded.success && uploaded.value != null) {
+                                        val sent = withContext(Dispatchers.IO) {
+                                            SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, name, "audio/mp4", bytes.size.toLong())
+                                        }
+                                        if (sent.success) {
+                                            val updated = withContext(Dispatchers.IO) { SupabaseChat.loadMessages(active.accessToken, chat.id) }
+                                            if (updated.success) messages = updated.value.orEmpty()
+                                            notice = "Голосовое сообщение отправлено."
+                                        } else notice = sent.message
+                                    } else notice = uploaded.message
+                                    voiceFile.delete()
+                                }
+                            },
                             onAttach = { uri ->
                                 val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
                                 val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.take(100) ?: "attachment"
