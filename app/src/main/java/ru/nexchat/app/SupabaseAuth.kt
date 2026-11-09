@@ -29,9 +29,10 @@ object SupabaseAuth {
         return post("/auth/v1/token?grant_type=password", JSONObject().put("email", email).put("password", password))
     }
 
-    fun refresh(refreshToken: String): AuthCallResult {
+    fun refresh(refreshToken: String, email: String): AuthCallResult {
         configError()?.let { return AuthCallResult(false, it) }
-        return post("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refreshToken))
+        val result = post("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refreshToken))
+        return result.copy(session = result.session?.copy(email = email))
     }
 
     private fun post(path: String, body: JSONObject): AuthCallResult {
