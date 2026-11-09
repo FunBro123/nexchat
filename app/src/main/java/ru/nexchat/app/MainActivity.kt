@@ -1344,43 +1344,7 @@ private fun ChatScreen(
                     if (message.messageType == "audio" && !message.attachmentPath.isNullOrBlank()) {
                         AudioMessageBubble(message, accessToken)
                     } else if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank()) {
-                        val videoPreview by produceState<android.graphics.Bitmap?>(initialValue = null, message.attachmentPath, accessToken) {
-                            value = withContext(Dispatchers.IO) {
-                                val signed = SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value
-                                if (signed.isNullOrBlank()) null else runCatching {
-                                    android.media.MediaMetadataRetriever().let { retriever ->
-                                        try {
-                                            retriever.setDataSource(signed, HashMap())
-                                            retriever.getFrameAtTime(500_000L, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-                                        } finally {
-                                            retriever.release()
-                                        }
-                                    }
-                                }.getOrNull()
-                            }
-                        }
-                        Box(
-                            Modifier.size(176.dp).clip(CircleShape)
-                                .background(Brush.linearGradient(listOf(Accent, Color(0xFF263D70))))
-                                .clickable { onOpenAttachment(message) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (videoPreview != null) {
-                                AsyncImage(
-                                    model = videoPreview,
-                                    contentDescription = "Предпросмотр видеокружка",
-                                    modifier = Modifier.fillMaxSize().clip(CircleShape)
-                                )
-                            } else {
-                                Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(54.dp))
-                            }
-                            Box(
-                                Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = .58f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("▶", color = Color.White, fontSize = 23.sp)
-                            }
-                        }
+                        CircularVideoMessage(message = message, accessToken = accessToken)
                     } else if (message.messageType == "image" && !message.attachmentPath.isNullOrBlank()) {
                         val previewUrl by produceState<String?>(initialValue = null, message.attachmentPath, accessToken) {
                             value = withContext(Dispatchers.IO) {
@@ -1633,6 +1597,81 @@ private fun RemoteVideoSurface(
     }
     DisposableEffect(renderer) {
         onDispose { runCatching { renderer?.release() } }
+    }
+}
+
+@Composable
+private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val signedUrl by produceState<String?>(initialValue = null, message.attachmentPath, accessToken) {
+        value = withContext(Dispatchers.IO) {
+            SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value
+        }
+    }
+    var playerView by remember(message.id) { mutableStateOf(androidx.media3.ui.PlayerView?>(null) }
+    var playing by remember(message.id) { mutableStateOf(false) }
+    var failed by remember(message.id) { mutableStateOf(false) }
+    val exoPlayer = remember(message.id, signedUrl) {
+        if (signedUrl.isNullOrBlank()) null else runCatching {
+            androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
+                setMediaItem(androidx.media3.common.MediaItem.fromUri(signedUrl!!))
+                repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
+                addListener(object : androidx.media3.common.Player.Listener {
+                    override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = true; playing = false }
+                    override fun onPlaybackStateChanged(state: Int) {
+                        if (state == androidx.media3.common.Player.STATE_ENDED) {
+                            seekTo(0)
+                            pause()
+                        }
+                    }
+                })
+                prepare()
+            }
+        }.getOrNull()
+    }
+    DisposableEffect(exoPlayer) {
+        onDispose {
+            runCatching { exoPlayer?.release() }
+            playerView?.player = null
+        }
+    }
+    Box(
+        Modifier.size(176.dp).clip(CircleShape)
+            .background(Brush.linearGradient(listOf(Accent, Color(0xFF263D70))))
+            .clickable {
+                if (exoPlayer != null) {
+                    if (exoPlayer.isPlaying) exoPlayer.pause() else {
+                        if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) exoPlayer.seekTo(0)
+                        exoPlayer.play()
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        if (exoPlayer != null) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize().clip(CircleShape),
+                factory = { viewContext ->
+                    androidx.media3.ui.PlayerView(viewContext).apply {
+                        useController = false
+                        resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        setShutterBackgroundColor(android.graphics.Color.TRANSPARENT)
+                        setSurfaceType(androidx.media3.ui.PlayerView.SURFACE_TYPE_TEXTURE_VIEW)
+                        player = exoPlayer
+                        playerView = this
+                    }
+                },
+                update = { it.player = exoPlayer }
+            )
+        } else {
+            Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(54.dp))
+        }
+        if (!playing) {
+            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = .58f)), contentAlignment = Alignment.Center) {
+                Text(if (failed) "!" else if (signedUrl == null) "…" else "▶", color = Color.White, fontSize = 23.sp)
+            }
+        }
     }
 }
 
