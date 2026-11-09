@@ -1135,15 +1135,18 @@ private fun NexChatApp() {
                                     scope.launch {
                                         withContext(Dispatchers.IO) {
                                             if (activeGroupCall) {
+                                                val latestParticipants = SupabaseChat.loadGroupCallParticipants(active.accessToken, activeId)
+                                                    .value.orEmpty().ifEmpty { groupCallParticipants }
                                                 SupabaseChat.updateGroupCallParticipant(active.accessToken, activeId, userId, "left")
-                                                groupCallParticipants.filter { it.userId != userId && it.status == "joined" }.forEach { participant ->
+                                                latestParticipants.filter { it.userId != userId && it.status == "joined" }.forEach { participant ->
                                                     SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, participant.userId, "left")
                                                 }
-                                                groupCallParticipants.filter { it.status == "invited" }.forEach { participant ->
+                                                latestParticipants.filter { it.userId != userId && it.status in setOf("invited", "ringing") }.forEach { participant ->
                                                     SupabaseChat.updateGroupCallParticipant(active.accessToken, activeId, participant.userId, "missed")
                                                     SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, participant.userId, "cancel")
                                                 }
-                                                if (groupCallParticipants.count { it.status == "joined" } <= 1) SupabaseChat.updateGroupCallSession(active.accessToken, activeId, if (callWasConnected) "completed" else "cancelled", duration)
+                                                val remainingJoined = latestParticipants.count { it.userId != userId && it.status == "joined" }
+                                                if (remainingJoined == 0) SupabaseChat.updateGroupCallSession(active.accessToken, activeId, if (callWasConnected) "completed" else "cancelled", duration)
                                             } else if (peerId != null) {
                                                 SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, if (callWasConnected) "hangup" else "cancel")
                                                 SupabaseChat.finishCallHistory(active.accessToken, activeId, finalStatus, duration)
