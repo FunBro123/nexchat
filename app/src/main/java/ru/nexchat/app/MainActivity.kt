@@ -55,6 +55,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.ui.input.pointer.consume
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import org.webrtc.EglBase
@@ -1381,7 +1386,7 @@ private fun VideoMessageRecorder(
                     modifier = Modifier.weight(1f))
                 IconButton(onClick = { if (!recording) frontCamera = !frontCamera },
                     enabled = !recording && cameraError.isEmpty()) {
-                    Icon(Icons.Default.Cameraswitch, "Переключить камеру", tint = Color.White)
+                    Text("↻", color = Color.White, fontSize = 27.sp)
                 }
             }
             Column(
@@ -1406,7 +1411,7 @@ private fun VideoMessageRecorder(
                     horizontalArrangement = Arrangement.SpaceEvenly) {
                     Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
                         if (recording && locked) {
-                            IconButton(onClick = stopRecording) {
+                            IconButton(onClick = { stopRecording() }) {
                                 Icon(Icons.Default.Stop, "Остановить запись", tint = Color.White,
                                     modifier = Modifier.size(36.dp))
                             }
@@ -1419,9 +1424,9 @@ private fun VideoMessageRecorder(
                             .clip(CircleShape)
                             .background(if (recording) Color(0xFFFF4E61) else Color(0xFFDD4055))
                             .pointerInput(Unit) {
-                                androidx.compose.foundation.gestures.awaitEachGesture {
-                                    val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false)
-                                    val longPress = androidx.compose.foundation.gestures.awaitLongPressOrCancellation(down.id)
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val longPress = awaitLongPressOrCancellation(down.id)
                                     if (longPress != null && !recording) {
                                         startRecording()
                                         var didLock = false
@@ -1455,7 +1460,7 @@ private fun VideoMessageRecorder(
                     }
                 }
                 if (recording && locked) {
-                    TextButton(onClick = stopRecording, modifier = Modifier.padding(top = 8.dp)) {
+                    TextButton(onClick = { stopRecording() }, modifier = Modifier.padding(top = 8.dp)) {
                         Text("Завершить и отправить", color = Color.White)
                     }
                 }
