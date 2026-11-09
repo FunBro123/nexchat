@@ -405,6 +405,24 @@ private fun NexChatApp() {
         }
     }
 
+    LaunchedEffect(activeCallId, activeGroupCall, incomingCall, callAccepted, page) {
+        if (!activeGroupCall || page != "call" || !incomingCall || callAccepted) return@LaunchedEffect
+        val active = session ?: return@LaunchedEffect
+        val callId = activeCallId ?: return@LaunchedEffect
+        val chatId = activeCallChatId ?: return@LaunchedEffect
+        val inviterId = incomingOffer?.fromUserId ?: return@LaunchedEffect
+        delay(40_000L)
+        if (page == "call" && activeCallId == callId && activeGroupCall && incomingCall && !callAccepted) {
+            callStatus = "Групповой звонок пропущен."
+            withContext(Dispatchers.IO) {
+                SupabaseChat.updateGroupCallParticipant(active.accessToken, callId, userId, "missed")
+                SupabaseChat.sendCallSignal(active.accessToken, callId, chatId, userId, inviterId, "missed")
+            }
+            delay(1000L)
+            if (activeCallId == callId) clearActiveCall()
+        }
+    }
+
     LaunchedEffect(activeCallId, callAccepted, page, activeGroupCall) {
         if (activeGroupCall) return@LaunchedEffect
         val active = session
@@ -1069,6 +1087,7 @@ private fun NexChatApp() {
                                             } else if (peerId != null) {
                                                 SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, "reject")
                                                 SupabaseChat.finishCallHistory(active.accessToken, activeId, "rejected", 0)
+                                            }
                                             callHistory = SupabaseChat.loadCallHistory(active.accessToken, userId).value.orEmpty()
                                             chatCallHistory = SupabaseChat.loadCallHistory(active.accessToken, userId, chatId).value.orEmpty()
                                         }
@@ -1094,6 +1113,7 @@ private fun NexChatApp() {
                                             } else if (peerId != null) {
                                                 SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, if (callWasConnected) "hangup" else "cancel")
                                                 SupabaseChat.finishCallHistory(active.accessToken, activeId, finalStatus, duration)
+                                            }
                                             callHistory = SupabaseChat.loadCallHistory(active.accessToken, userId).value.orEmpty()
                                             chatCallHistory = SupabaseChat.loadCallHistory(active.accessToken, userId, chatId).value.orEmpty()
                                         }
