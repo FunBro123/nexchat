@@ -66,9 +66,10 @@ object SupabaseChat {
         ChatApiResult(true, NexUser(json.optString("id"), json.optString("email")))
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось получить профиль. Проверь интернет.")
+        }
     }
-
-    fun findUsers(accessToken: String, query: String): ChatApiResult<List<Pair<String, String>>> = try {
+    fun findUsers(accessToken: String, query: String): ChatApiResult<List<Pair<String, String>>> {
+        return try {
         val safe = URLEncoder.encode(query.trim(), "UTF-8")
         val path = "/rest/v1/profiles?select=username,display_name&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=30"
         val (code, raw) = request("GET", path, accessToken)
@@ -83,9 +84,10 @@ object SupabaseChat {
         ChatApiResult(true, users)
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось выполнить поиск пользователей.")
+        }
     }
-
-    fun createDirectChat(accessToken: String, username: String): ChatApiResult<String> = try {
+    fun createDirectChat(accessToken: String, username: String): ChatApiResult<String> {
+        return try {
         val body = JSONObject().put("p_username", username.trim()).toString()
         val (code, raw) = request("POST", "/rest/v1/rpc/create_direct_chat", accessToken, body)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
@@ -95,9 +97,10 @@ object SupabaseChat {
         else ChatApiResult(true, id)
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось создать переписку.")
+        }
     }
-
-    fun listChats(accessToken: String, userId: String): ChatApiResult<List<NexChat>> = try {
+    fun listChats(accessToken: String, userId: String): ChatApiResult<List<NexChat>> {
+        return try {
         val uid = URLEncoder.encode(userId, "UTF-8")
         val path = "/rest/v1/chat_members?select=chat_id,chats(id,title,is_group,created_at)&user_id=eq.$uid"
         val (code, raw) = request("GET", path, accessToken)
@@ -115,9 +118,10 @@ object SupabaseChat {
         ChatApiResult(true, chats)
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось загрузить список чатов.")
+        }
     }
-
-    fun loadMessages(accessToken: String, chatId: String): ChatApiResult<List<NexMessage>> = try {
+    fun loadMessages(accessToken: String, chatId: String): ChatApiResult<List<NexMessage>> {
+        return try {
         val id = URLEncoder.encode(chatId, "UTF-8")
         val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at&chat_id=eq.$id&order=created_at.asc&limit=100"
         val (code, raw) = request("GET", path, accessToken)
@@ -134,9 +138,10 @@ object SupabaseChat {
         ChatApiResult(true, messages)
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось загрузить сообщения.")
+        }
     }
-
-    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String): ChatApiResult<NexMessage> = try {
+    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String): ChatApiResult<NexMessage> {
+        return try {
         val body = JSONObject()
             .put("chat_id", chatId)
             .put("sender_id", senderId)
@@ -154,5 +159,7 @@ object SupabaseChat {
         ))
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось отправить сообщение. Проверь интернет.")
+        }
     }
+
 }
