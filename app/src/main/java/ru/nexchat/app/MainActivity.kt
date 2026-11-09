@@ -58,6 +58,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import org.webrtc.EglBase
@@ -124,6 +125,15 @@ private val Green = Color(0xFF45D69A)
 // Keep every chat returned by the server visible; titles are user data,
 // so the UI must not silently hide chats based on their names.
 private fun visibleChats(chats: List<NexChat>): List<NexChat> = chats
+
+private fun isAudioAttachment(message: NexMessage): Boolean {
+    val type = message.messageType.trim().lowercase(Locale.ROOT)
+    val mime = message.attachmentMime.orEmpty().trim().lowercase(Locale.ROOT)
+    val name = message.attachmentName.orEmpty().lowercase(Locale.ROOT)
+    val extension = name.substringAfterLast('.', "")
+    return type == "audio" || type == "voice" || mime.startsWith("audio/") ||
+        extension in setOf("m4a", "aac", "mp3", "ogg", "opus", "wav", "3gp", "amr")
+}
 
 private fun chatTimeLabel(value: String): String {
     return runCatching {
@@ -201,6 +211,7 @@ private fun NexChatApp() {
     var profileBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val currentMessages by rememberUpdatedState(messages)
 
     LaunchedEffect(Unit) {
         val saved = withContext(Dispatchers.IO) { SessionStore.read(context) }
@@ -612,27 +623,41 @@ private fun NexChatApp() {
                     val chat = selectedChat
                     if (active != null && chat != null) {
                         LaunchedEffect(chat.id, active.accessToken) {
-                            val history = withContext(Dispatchers.IO) { SupabaseChat.loadCallHistory(active.accessToken, userId, chat.id) }
-                            if (history.success) chatCallHistory = history.value.orEmpty()
+                            messages = emptyList()
+                            noOlderMessages = false
+                            loadingOlderMessages = false
+
+                            // Load messages before secondary call-history metadata.
                             val initial = withContext(Dispatchers.IO) {
                                 SupabaseChat.loadMessages(active.accessToken, chat.id)
                             }
-                            if (initial.success) {
-                                messages = initial.value.orEmpty()
-                            } else {
-                                notice = initial.message
+                            if (initial.success) messages = initial.value.orEmpty()
+                            else notice = initial.message
+
+                            val history = withContext(Dispatchers.IO) {
+                                SupabaseChat.loadCallHistory(active.accessToken, userId, chat.id)
                             }
+                            if (history.success) chatCallHistory = history.value.orEmpty()
+
+                            // Faster updates in healthy conditions, with backoff on API/network errors.
+                            var nextPollDelay = 1_200L
                             while (true) {
-                                val latest = messages.lastOrNull()
+                                val latest = currentMessages.lastOrNull()
                                 val result = withContext(Dispatchers.IO) {
                                     if (latest != null) SupabaseChat.loadNewMessages(active.accessToken, chat.id, latest)
                                     else SupabaseChat.loadMessages(active.accessToken, chat.id)
                                 }
-                                if (result.success && result.value.orEmpty().isNotEmpty()) {
-                                    messages = (messages + result.value.orEmpty()).distinctBy { it.id }
-                                        .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                if (result.success) {
+                                    nextPollDelay = 1_200L
+                                    val incoming = result.value.orEmpty()
+                                    if (incoming.isNotEmpty()) {
+                                        messages = (currentMessages + incoming).distinctBy { it.id }
+                                            .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                    }
+                                } else {
+                                    nextPollDelay = 3_500L
                                 }
-                                delay(2500)
+                                delay(nextPollDelay)
                             }
                         }
                         ChatScreen(
@@ -1682,7 +1707,7 @@ private fun ChatScreen(
             }
             items(messages, key = { it.id }) { message ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
-                    if (message.messageType == "audio" && !message.attachmentPath.isNullOrBlank()) {
+                    if (isAudioAttachment(message) && !message.attachmentPath.isNullOrBlank()) {
                         AudioMessageBubble(message, accessToken)
                     } else if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank()) {
                         CircularVideoMessage(message = message, accessToken = accessToken)
@@ -2141,8 +2166,8 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
             delay(180)
         }
     }
-    DisposableEffect(message.id) {
-        onDispose { runCatching { player?.release() }; player = null }
+    DisposableEffect(player) {
+        onDispose { runCatching { player?.release() } }
     }
     val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
     fun timeLabel(ms: Int): String {
@@ -2217,7 +2242,20 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
         }
         Column(Modifier.weight(1f).padding(start = 5.dp)) {
             Text("Голосовое сообщение", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Row(Modifier.fillMaxWidth().height(29.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().height(29.dp).pointerInput(durationMs, player) {
+                    detectTapGestures { tap ->
+                        if (durationMs > 0 && player != null) {
+                            val fraction = (tap.x / size.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
+                            val target = (durationMs * fraction).toInt()
+                            runCatching { player?.seekTo(target) }
+                            positionMs = target
+                        }
+                    }
+                },
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 bars.forEachIndexed { index, height ->
                     Box(
                         Modifier.weight(1f).height(height.dp).clip(RoundedCornerShape(3.dp))
