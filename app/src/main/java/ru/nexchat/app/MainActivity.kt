@@ -1043,7 +1043,16 @@ private fun ProfileScreen(
         if (notice.isNotBlank()) {
             Text(notice, color = if (notice == "Профиль сохранён.") Green else Color(0xFFFFC477), fontSize = 12.sp)
         }
-        GradientButton(if (busy) "Подожди…" else "Сохранить профиль", !busy, onSave)
+        val profileValid = username.matches(Regex("^[A-Za-z0-9_]{3,24}$")) &&
+            displayName.isNotBlank() && displayName.length <= 40
+        GradientButton(
+            if (busy) "Подожди…" else "Сохранить профиль",
+            !busy && profileValid,
+            onSave
+        )
+        if (!profileValid && !busy) {
+            Text("Для сохранения укажи ник длиной 3–24 символа и отображаемое имя.", color = Muted, fontSize = 11.sp)
+        }
         TextButton(onClick = onLogout, enabled = !busy) {
             Text("Выйти из аккаунта", color = Color(0xFFFF9A9A))
         }
