@@ -294,7 +294,7 @@ object SupabaseChat {
                 "application/vnd.openxmlformats-officedocument.presentationml.presentation"
             )
             if (!allowed) return ChatApiResult(false, message = "Этот тип файла пока не поддерживается.")
-            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\\\')
+            val safeName = fileName.substringAfterLast('/')
                 .replace(Regex("[^A-Za-z0-9._-]"), "_").take(90).ifBlank { "attachment" }
             val objectPath = "$chatId/$userId/${UUID.randomUUID()}-$safeName"
             val projectId = BuildConfig.SUPABASE_URL.substringAfter("https://").substringBefore(".")
