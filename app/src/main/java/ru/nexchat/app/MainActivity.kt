@@ -1632,8 +1632,8 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
     }
     DisposableEffect(exoPlayer) {
         onDispose {
-            runCatching { exoPlayer?.release() }
             playerTextureView?.let { runCatching { exoPlayer?.clearVideoTextureView(it) } }
+            runCatching { exoPlayer?.release() }
         }
     }
     Box(
