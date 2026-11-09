@@ -1,8 +1,8 @@
 -- Private-by-default profile avatar storage.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('avatars', 'avatars', true, 5242880, array['image/jpeg','image/png','image/webp'])
+values ('avatars', 'avatars', false, 5242880, array['image/jpeg','image/png','image/webp'])
 on conflict (id) do update
-set public = true,
+set public = false,
     file_size_limit = 5242880,
     allowed_mime_types = array['image/jpeg','image/png','image/webp'];
 
@@ -36,3 +36,8 @@ using (
 
 alter table public.profiles
   add column if not exists avatar_path text;
+
+drop policy if exists "Signed-in users can view profile avatars" on storage.objects;
+create policy "Signed-in users can view profile avatars"
+on storage.objects for select to authenticated
+using (bucket_id = 'avatars');
