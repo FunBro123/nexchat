@@ -961,9 +961,11 @@ private fun NexChatApp() {
                                         var uploadName = fileName
                                         var uploadMime = originalMime
                                         var uploadSize = fileSize
-                                        notice = if (originalMime.startsWith("video/")) "Оптимизирую видео…" else "Загружаю вложение…"
+                                        notice = if (originalMime.startsWith("video/") && fileSize > 50L * 1024 * 1024) "Сжимаю большое видео…" else if (originalMime.startsWith("video/")) "Загружаю видео…" else "Загружаю вложение…"
                                         val input: java.io.InputStream
-                                        if (originalMime.startsWith("video/")) {
+                                        // Do not re-encode videos that already fit the upload limit.
+                                        // Transcoding every clip caused long preparation times even for small files.
+                                        if (originalMime.startsWith("video/") && fileSize > 50L * 1024 * 1024) {
                                             val optimized = withContext(Dispatchers.Main) { compressVideoForChat(context, uri) }
                                             optimizedFile = optimized
                                             uploadName = fileName.substringBeforeLast('.', fileName) + ".mp4"
