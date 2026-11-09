@@ -10,6 +10,7 @@ import java.time.Instant
 
 data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
+data class NexSearchUser(val username: String, val displayName: String, val avatarUrl: String?)
 data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
@@ -186,22 +187,25 @@ object SupabaseChat {
         }
     }
 
-    fun findUsers(accessToken: String, query: String): ChatApiResult<List<Pair<String, String>>> {
+    fun findUsers(accessToken: String, query: String): ChatApiResult<List<NexSearchUser>> {
         return try {
-        val safe = URLEncoder.encode(query.trim(), "UTF-8")
-        val path = "/rest/v1/profiles?select=username,display_name&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=30"
-        val (code, raw) = request("GET", path, accessToken)
-        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
-        val array = JSONArray(raw)
-        val users = (0 until array.length()).mapNotNull { index ->
-            val item = array.optJSONObject(index) ?: return@mapNotNull null
-            item.optString("username").takeIf { it.isNotBlank() }?.let {
-                it to item.optString("display_name", it)
+            val safe = URLEncoder.encode(query.trim(), "UTF-8")
+            val path = "/rest/v1/profiles?select=username,display_name,avatar_path&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=30"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val users = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val username = item.optString("username").takeIf { it.isNotBlank() }
+                    ?: return@mapNotNull null
+                val displayName = item.optString("display_name").ifBlank { username }
+                val avatarPath = item.optString("avatar_path").takeIf { it.isNotBlank() }
+                val avatarUrl = avatarPath?.let { createAvatarSignedUrl(accessToken, it).value }
+                NexSearchUser(username, displayName, avatarUrl)
             }
-        }
-        ChatApiResult(true, users)
-    } catch (_: Exception) {
-        ChatApiResult(false, message = "Не удалось выполнить поиск пользователей.")
+            ChatApiResult(true, users)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось выполнить поиск пользователей.")
         }
     }
     fun createDirectChat(accessToken: String, username: String): ChatApiResult<String> {
