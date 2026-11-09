@@ -71,9 +71,23 @@ class NexRtcEngine(
             val audioConstraints = MediaConstraints()
             audioSource = factory!!.createAudioSource(audioConstraints)
             audioTrack = factory!!.createAudioTrack("nexchat-audio", audioSource)
-            val iceServers = listOf(
+            val iceServers = mutableListOf(
                 PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
             )
+            val turnUrls = BuildConfig.NEXCHAT_TURN_URLS
+                .split(',', ';')
+                .map { it.trim() }
+                .filter { it.startsWith("turn:") || it.startsWith("turns:") }
+            val turnUsername = BuildConfig.NEXCHAT_TURN_USERNAME
+            val turnCredential = BuildConfig.NEXCHAT_TURN_CREDENTIAL
+            if (turnUsername.isNotBlank() && turnCredential.isNotBlank()) {
+                turnUrls.forEach { url ->
+                    iceServers += PeerConnection.IceServer.builder(url)
+                        .setUsername(turnUsername)
+                        .setPassword(turnCredential)
+                        .createIceServer()
+                }
+            }
             val config = PeerConnection.RTCConfiguration(iceServers).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
             }
@@ -82,7 +96,13 @@ class NexRtcEngine(
             peer!!.addTrack(audioTrack, listOf("nexchat-stream"))
 
             if (video) startCamera()
-            onState("Медиа готово. Ожидаем соединение…")
+            onState(
+                if (turnUrls.isNotEmpty() && turnUsername.isNotBlank() && turnCredential.isNotBlank()) {
+                    "Медиа готово. Ожидаем соединение…"
+                } else {
+                    "Медиа готово. Если соединение не установится, может потребоваться TURN-сервер."
+                }
+            )
         } catch (e: Exception) {
             onState("Ошибка запуска звонка: ${e.message ?: "неизвестная ошибка"}")
             close()
