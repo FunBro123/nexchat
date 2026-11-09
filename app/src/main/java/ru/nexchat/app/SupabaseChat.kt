@@ -424,11 +424,12 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось загрузить список чатов.")
         }
     }
-    fun loadMessages(accessToken: String, chatId: String): ChatApiResult<List<NexMessage>> {
+    fun loadMessages(accessToken: String, chatId: String, offset: Int = 0): ChatApiResult<List<NexMessage>> {
         return try {
         val id = URLEncoder.encode(chatId, "UTF-8")
-        // Берём последние 100 сообщений и разворачиваем для хронологического отображения.
-        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&chat_id=eq.$id&order=created_at.desc,id.desc&limit=100"
+        // Загружаем страницу сообщений от новых к старым; UI разворачивает её для чтения.
+        val safeOffset = offset.coerceAtLeast(0)
+        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&chat_id=eq.$id&order=created_at.desc,id.desc&limit=100&offset=$safeOffset"
         val (code, raw) = request("GET", path, accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val array = JSONArray(raw)
