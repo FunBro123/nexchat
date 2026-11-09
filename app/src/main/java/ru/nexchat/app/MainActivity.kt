@@ -88,7 +88,7 @@ private fun NexChatApp() {
     var messages by remember { mutableStateOf(emptyList<NexMessage>()) }
     var draft by remember { mutableStateOf("") }
     var searchText by remember { mutableStateOf("") }
-    var foundUsers by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    var foundUsers by remember { mutableStateOf(emptyList<NexSearchUser>()) }
     var searchNotice by remember { mutableStateOf("") }
     var searchBusy by remember { mutableStateOf(false) }
     var groupTitle by remember { mutableStateOf("") }
@@ -925,7 +925,7 @@ private fun ProfileScreen(
 @Composable
 private fun UserSearchScreen(
     query: String, onQuery: (String) -> Unit,
-    users: List<Pair<String, String>>, message: String, busy: Boolean,
+    users: List<NexSearchUser>, message: String, busy: Boolean,
     onSearch: () -> Unit, onSelect: (String) -> Unit, onBack: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding().padding(18.dp)) {
@@ -944,12 +944,12 @@ private fun UserSearchScreen(
         GradientButton(if (busy) "Подожди…" else "Найти", !busy, onSearch)
         if (message.isNotBlank()) Text(message, color = Color(0xFFFFC477), fontSize = 12.sp, modifier = Modifier.padding(12.dp))
         LazyColumn(Modifier.weight(1f)) {
-            items(users, key = { it.first }) { user ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { onSelect(user.first) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(user.second, 44)
+            items(users, key = { it.username }) { user ->
+                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { onSelect(user.username) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!user.avatarUrl.isNullOrBlank()) AsyncImage(model = user.avatarUrl, contentDescription = "Фото ${user.displayName}", modifier = Modifier.size(44.dp).clip(CircleShape)) else Avatar(user.displayName, 44)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(user.second, color = Color.White, fontWeight = FontWeight.SemiBold)
-                        Text("@${user.first}", color = Cyan, fontSize = 12.sp)
+                        Text(user.displayName, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("@${user.username}", color = Cyan, fontSize = 12.sp)
                     }
                     Text("Написать", color = Cyan, fontSize = 12.sp)
                 }
