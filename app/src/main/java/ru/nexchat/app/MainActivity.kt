@@ -58,7 +58,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import org.webrtc.EglBase
@@ -1393,11 +1392,30 @@ private fun VideoMessageRecorder(
                     Modifier.size(280.dp).clip(CircleShape).background(Color(0xFF101827))
                         .pointerInput(cameraControl, maxZoomRatio) {
                             var currentZoom = zoomRatio
-                            androidx.compose.foundation.gestures.detectTransformGestures { _, _, zoomChange, _ ->
-                                if (maxZoomRatio > 1f) {
-                                    currentZoom = (currentZoom * zoomChange).coerceIn(1f, maxZoomRatio)
-                                    zoomRatio = currentZoom
-                                    runCatching { cameraControl?.setZoomRatio(currentZoom) }
+                            awaitEachGesture {
+                                awaitPointerEventScope {
+                                    var previousDistance = 0f
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val pressed = event.changes.filter { it.pressed }
+                                        if (pressed.size >= 2) {
+                                            val first = pressed[0].position
+                                            val second = pressed[1].position
+                                            val dx = first.x - second.x
+                                            val dy = first.y - second.y
+                                            val distance = kotlin.math.sqrt(dx * dx + dy * dy)
+                                            if (previousDistance > 0f && maxZoomRatio > 1f) {
+                                                val zoomChange = distance / previousDistance
+                                                currentZoom = (currentZoom * zoomChange).coerceIn(1f, maxZoomRatio)
+                                                zoomRatio = currentZoom
+                                                runCatching { cameraControl?.setZoomRatio(currentZoom) }
+                                            }
+                                            previousDistance = distance
+                                            pressed.forEach { it.consume() }
+                                        } else {
+                                            previousDistance = 0f
+                                        }
+                                    } while (event.changes.any { it.pressed })
                                 }
                             }
                         }
