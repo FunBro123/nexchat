@@ -18,6 +18,17 @@ data class NexCallHistory(
     val mediaType: String, val status: String, val startedAt: String,
     val endedAt: String?, val durationSeconds: Long
 )
+data class NexCommunity(
+    val id: String, val ownerId: String, val name: String, val description: String,
+    val visibility: String, val createdAt: String
+)
+data class NexCommunityChannel(
+    val id: String, val communityId: String, val name: String, val description: String,
+    val isAnnouncement: Boolean, val createdBy: String, val createdAt: String
+)
+data class NexCommunityMessage(
+    val id: String, val channelId: String, val senderId: String, val body: String, val createdAt: String
+)
 data class NexMessage(
     val id: String,
     val chatId: String,
@@ -415,6 +426,135 @@ object SupabaseChat {
         ))
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось отправить сообщение. Проверь интернет.")
+        }
+    }
+
+    fun loadCommunities(accessToken: String): ChatApiResult<List<NexCommunity>> {
+        return try {
+            val (code, raw) = request("GET", "/rest/v1/communities?select=id,owner_id,name,description,visibility,created_at&order=created_at.desc&limit=100", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val rows = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexCommunity(item.optString("id"), item.optString("owner_id"), item.optString("name"),
+                    item.optString("description"), item.optString("visibility"), item.optString("created_at"))
+            }
+            ChatApiResult(true, rows)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить сообщества.")
+        }
+    }
+
+    fun loadCommunityMemberships(accessToken: String, userId: String): ChatApiResult<Map<String, String>> {
+        return try {
+            val user = URLEncoder.encode(userId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/community_members?select=community_id,role&user_id=eq.$user", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val memberships = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                item.optString("community_id").takeIf { it.isNotBlank() }?.let { it to item.optString("role") }
+            }.toMap()
+            ChatApiResult(true, memberships)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить список участий.")
+        }
+    }
+
+    fun createCommunity(
+        accessToken: String, ownerId: String, name: String, description: String
+    ): ChatApiResult<String> {
+        return try {
+            val body = JSONObject().put("owner_id", ownerId).put("name", name.trim())
+                .put("description", description.trim()).put("visibility", "public").toString()
+            val (code, raw) = request("POST", "/rest/v1/communities", accessToken, body, "return=representation")
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val communityId = JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
+            if (communityId.isBlank()) return ChatApiResult(false, message = "Сервер не вернул ID сообщества.")
+            val memberBody = JSONObject().put("community_id", communityId).put("user_id", ownerId).put("role", "owner").toString()
+            val (memberCode, memberRaw) = request("POST", "/rest/v1/community_members", accessToken, memberBody)
+            if (memberCode !in 200..299) return ChatApiResult(false, message = "Сообщество создано, но не удалось добавить владельца: " + errorMessage(memberCode, memberRaw))
+            val channelBody = JSONObject().put("community_id", communityId).put("name", "общий")
+                .put("description", "Главный канал сообщества").put("created_by", ownerId).toString()
+            val (channelCode, channelRaw) = request("POST", "/rest/v1/community_channels", accessToken, channelBody)
+            if (channelCode !in 200..299) return ChatApiResult(false, message = "Сообщество создано, но не удалось создать первый канал: " + errorMessage(channelCode, channelRaw))
+            ChatApiResult(true, communityId)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось создать сообщество. Проверь подключение.")
+        }
+    }
+
+    fun joinCommunity(accessToken: String, communityId: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("community_id", communityId).put("user_id", userId).put("role", "member").toString()
+            val (code, raw) = request("POST", "/rest/v1/community_members?on_conflict=community_id,user_id", accessToken,
+                body, "resolution=ignore-duplicates,return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось вступить в сообщество.")
+        }
+    }
+
+    fun loadCommunityChannels(accessToken: String, communityId: String): ChatApiResult<List<NexCommunityChannel>> {
+        return try {
+            val id = URLEncoder.encode(communityId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/community_channels?select=id,community_id,name,description,is_announcement,created_by,created_at&community_id=eq.$id&order=created_at.asc", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val rows = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexCommunityChannel(item.optString("id"), item.optString("community_id"), item.optString("name"),
+                    item.optString("description"), item.optBoolean("is_announcement"), item.optString("created_by"), item.optString("created_at"))
+            }
+            ChatApiResult(true, rows)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить каналы.")
+        }
+    }
+
+    fun createCommunityChannel(
+        accessToken: String, communityId: String, creatorId: String, name: String, description: String
+    ): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("community_id", communityId).put("created_by", creatorId)
+                .put("name", name.trim()).put("description", description.trim()).toString()
+            val (code, raw) = request("POST", "/rest/v1/community_channels", accessToken, body)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось создать канал.")
+        }
+    }
+
+    fun loadCommunityMessages(accessToken: String, channelId: String): ChatApiResult<List<NexCommunityMessage>> {
+        return try {
+            val id = URLEncoder.encode(channelId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/community_messages?select=id,channel_id,sender_id,body,created_at&channel_id=eq.$id&order=created_at.asc&limit=200", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val rows = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexCommunityMessage(item.optString("id"), item.optString("channel_id"), item.optString("sender_id"),
+                    item.optString("body"), item.optString("created_at"))
+            }
+            ChatApiResult(true, rows)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить сообщения канала.")
+        }
+    }
+
+    fun sendCommunityMessage(
+        accessToken: String, channelId: String, senderId: String, message: String
+    ): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("channel_id", channelId).put("sender_id", senderId)
+                .put("body", message.trim()).toString()
+            val (code, raw) = request("POST", "/rest/v1/community_messages", accessToken, body)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось отправить сообщение в канал.")
         }
     }
 
