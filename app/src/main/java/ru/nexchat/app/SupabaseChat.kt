@@ -13,6 +13,11 @@ data class NexProfile(val username: String, val displayName: String, val avatarP
 data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
+data class NexCallHistory(
+    val callId: String, val chatId: String, val callerId: String, val calleeId: String,
+    val mediaType: String, val status: String, val startedAt: String,
+    val endedAt: String?, val durationSeconds: Long
+)
 data class NexMessage(
     val id: String,
     val chatId: String,
@@ -410,6 +415,78 @@ object SupabaseChat {
         ))
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось отправить сообщение. Проверь интернет.")
+        }
+    }
+
+    fun saveCallHistoryStart(
+        accessToken: String, callId: String, chatId: String, callerId: String,
+        calleeId: String, mediaType: String
+    ): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("call_id", callId).put("chat_id", chatId)
+                .put("caller_id", callerId).put("callee_id", calleeId)
+                .put("media_type", mediaType).put("status", "ringing").toString()
+            val (code, raw) = request(
+                "POST", "/rest/v1/call_history?on_conflict=call_id", accessToken,
+                body, "resolution=merge-duplicates,return=minimal"
+            )
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось сохранить запись о звонке.")
+        }
+    }
+
+    fun finishCallHistory(
+        accessToken: String, callId: String, status: String, durationSeconds: Long
+    ): ChatApiResult<Boolean> {
+        return try {
+            val id = URLEncoder.encode(callId, "UTF-8")
+            val body = JSONObject().put("status", status)
+                .put("ended_at", Instant.now().toString())
+                .put("duration_seconds", durationSeconds.coerceAtLeast(0)).toString()
+            val (code, raw) = request("PATCH", "/rest/v1/call_history?call_id=eq.$id", accessToken, body)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось обновить историю звонков.")
+        }
+    }
+
+    fun updateCallHistoryStatus(accessToken: String, callId: String, status: String): ChatApiResult<Boolean> {
+        return try {
+            val id = URLEncoder.encode(callId, "UTF-8")
+            val body = JSONObject().put("status", status).toString()
+            val (code, raw) = request("PATCH", "/rest/v1/call_history?call_id=eq.$id", accessToken, body)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось обновить состояние звонка.")
+        }
+    }
+
+    fun loadCallHistory(accessToken: String, userId: String, chatId: String? = null): ChatApiResult<List<NexCallHistory>> {
+        return try {
+            val user = URLEncoder.encode(userId, "UTF-8")
+            val filter = if (chatId.isNullOrBlank()) "or=(caller_id.eq.$user,callee_id.eq.$user)"
+                else "chat_id=eq.${URLEncoder.encode(chatId, "UTF-8")}&or=(caller_id.eq.$user,callee_id.eq.$user)"
+            val path = "/rest/v1/call_history?select=call_id,chat_id,caller_id,callee_id,media_type,status,started_at,ended_at,duration_seconds&$filter&order=started_at.desc&limit=100"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val rows = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                NexCallHistory(
+                    item.optString("call_id"), item.optString("chat_id"),
+                    item.optString("caller_id"), item.optString("callee_id"),
+                    item.optString("media_type"), item.optString("status"),
+                    item.optString("started_at"), item.optString("ended_at").takeIf { it.isNotBlank() },
+                    item.optLong("duration_seconds")
+                )
+            }
+            ChatApiResult(true, rows)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить историю звонков.")
         }
     }
 
