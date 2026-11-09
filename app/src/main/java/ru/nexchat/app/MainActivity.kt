@@ -570,14 +570,13 @@ private fun NexChatApp() {
                             }
                             while (true) {
                                 val latest = messages.lastOrNull()
-                                if (latest != null) {
-                                    val result = withContext(Dispatchers.IO) {
-                                        SupabaseChat.loadNewMessages(active.accessToken, chat.id, latest)
-                                    }
-                                    if (result.success && result.value.orEmpty().isNotEmpty()) {
-                                        messages = (messages + result.value.orEmpty()).distinctBy { it.id }
-                                            .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
-                                    }
+                                val result = withContext(Dispatchers.IO) {
+                                    if (latest != null) SupabaseChat.loadNewMessages(active.accessToken, chat.id, latest)
+                                    else SupabaseChat.loadMessages(active.accessToken, chat.id)
+                                }
+                                if (result.success && result.value.orEmpty().isNotEmpty()) {
+                                    messages = (messages + result.value.orEmpty()).distinctBy { it.id }
+                                        .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                 }
                                 delay(2500)
                             }
