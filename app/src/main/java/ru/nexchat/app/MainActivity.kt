@@ -602,7 +602,7 @@ private fun ProfileScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack, enabled = !recording) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
             Text("Профиль", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         }
         Text("Настрой имя, ник и фотографию профиля.", color = Muted, fontSize = 12.sp)
@@ -807,7 +807,7 @@ private fun ChatScreen(
     ) { uri -> if (uri != null) onAttach(uri) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            IconButton(onClick = onBack, enabled = !recording) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
             Avatar(chat.title, 42)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
