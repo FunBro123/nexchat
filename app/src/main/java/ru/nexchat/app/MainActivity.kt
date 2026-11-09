@@ -1026,12 +1026,15 @@ private fun ProfileScreen(
         Text("JPG, PNG или WebP · до 5 МБ", color = Muted, fontSize = 11.sp)
         InfoCard("Электронная почта", email)
         OutlinedTextField(
-            value = displayName, onValueChange = onDisplayName,
+            value = displayName, onValueChange = { onDisplayName(it.take(40)) },
             modifier = Modifier.fillMaxWidth(), label = { Text("Отображаемое имя") },
+            supportingText = { Text("${displayName.length}/40 символов") },
             singleLine = true, enabled = !busy
         )
         OutlinedTextField(
-            value = username, onValueChange = onUsername,
+            value = username, onValueChange = { value ->
+                onUsername(value.filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(24))
+            },
             modifier = Modifier.fillMaxWidth(), label = { Text("Уникальный ник") },
             leadingIcon = { Text("@", color = Cyan) },
             supportingText = { Text("3–24 символа: латинские буквы, цифры и _") },
