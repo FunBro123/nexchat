@@ -1230,6 +1230,8 @@ private fun ChatScreen(
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recording by remember { mutableStateOf(false) }
     var recordNotice by remember { mutableStateOf("") }
+    var imagePreviewUrl by remember { mutableStateOf<String?>(null) }
+    var imagePreviewName by remember { mutableStateOf("") }
     val callPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
@@ -1354,7 +1356,7 @@ private fun ChatScreen(
                         Column(
                             Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(16.dp))
                                 .background(if (message.senderId == currentUserId) Color(0xFF253B70) else Panel)
-                                .clickable { onOpenAttachment(message) }.padding(8.dp)
+                                .clickable { if (!previewUrl.isNullOrBlank()) { imagePreviewUrl = previewUrl; imagePreviewName = message.attachmentName ?: "Изображение" } }.padding(8.dp)
                         ) {
                             if (previewUrl != null) {
                                 AsyncImage(model = previewUrl, contentDescription = message.attachmentName ?: "Изображение",
@@ -1376,6 +1378,29 @@ private fun ChatScreen(
                                 .padding(13.dp)
                         )
                     }
+                }
+            }
+        }
+        if (!imagePreviewUrl.isNullOrBlank()) {
+            androidx.compose.ui.window.Dialog(onDismissRequest = { imagePreviewUrl = null }) {
+                Column(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF080E1B)).padding(12.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(imagePreviewName, color = Color.White, fontSize = 13.sp,
+                            modifier = Modifier.weight(1f), maxLines = 1)
+                        TextButton(onClick = { imagePreviewUrl = null }) {
+                            Text("Закрыть", color = Cyan)
+                        }
+                    }
+                    AsyncImage(
+                        model = imagePreviewUrl,
+                        contentDescription = imagePreviewName,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                        modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
                 }
             }
         }
