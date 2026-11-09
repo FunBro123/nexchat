@@ -350,6 +350,7 @@ private fun NexChatApp() {
                     onNewGroup = { groupTitle = ""; groupUsernames = ""; groupNotice = ""; page = "group_create" },
                     onOpenChat = { selectedChat = it; messages = emptyList(); page = "chat" },
                     onCalls = { page = "calls" },
+                    onCommunities = { page = "communities" },
                     onProfile = {
                         page = "profile"
                         profileNotice = ""
@@ -605,6 +606,14 @@ private fun NexChatApp() {
                         )
                     }
                 }
+                "communities" -> {
+                    val active = session
+                    if (active != null) CommunityHubScreen(
+                        accessToken = active.accessToken,
+                        userId = userId,
+                        onBack = { page = "home" }
+                    )
+                }
                 "calls" -> {
                     val active = session
                     if (active != null) {
@@ -805,7 +814,8 @@ private fun LoginScreen(
 @Composable
 private fun HomeScreen(
     chats: List<NexChat>, onNewChat: () -> Unit, onNewGroup: () -> Unit,
-    onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit, onCalls: () -> Unit
+    onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit, onCalls: () -> Unit,
+    onCommunities: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -820,6 +830,7 @@ private fun HomeScreen(
             IconButton(onClick = onNewChat) { Icon(Icons.Default.Add, "Новый чат", tint = Cyan) }
         }
         TextButton(onClick = onNewGroup, modifier = Modifier.padding(start = 14.dp)) { Text("＋ Создать группу", color = Cyan) }
+        TextButton(onClick = onCommunities, modifier = Modifier.padding(start = 14.dp)) { Text("◈ Сообщества и каналы", color = Cyan) }
         if (chats.isEmpty()) {
             Column(Modifier.fillMaxWidth().weight(1f).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Default.ChatBubble, null, tint = Accent, modifier = Modifier.size(48.dp))
@@ -848,6 +859,7 @@ private fun HomeScreen(
         NavigationBar(containerColor = Color(0xFF080F1C)) {
             NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Чаты") })
             NavigationBarItem(selected = false, onClick = onCalls, icon = { Icon(Icons.Default.Call, null) }, label = { Text("Звонки") })
+            NavigationBarItem(selected = false, onClick = onCommunities, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Сообщества") })
             NavigationBarItem(selected = false, onClick = onProfile, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Профиль") })
         }
     }
