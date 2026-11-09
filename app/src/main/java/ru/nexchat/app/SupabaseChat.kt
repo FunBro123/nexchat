@@ -22,6 +22,7 @@ data class NexCommunity(
     val id: String, val ownerId: String, val name: String, val description: String,
     val visibility: String, val createdAt: String
 )
+data class NexCommunityMember(val communityId: String, val userId: String, val role: String, val joinedAt: String)
 data class NexCommunityChannel(
     val id: String, val communityId: String, val name: String, val description: String,
     val isAnnouncement: Boolean, val createdBy: String, val createdAt: String
@@ -493,6 +494,57 @@ object SupabaseChat {
             else ChatApiResult(true, true)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось вступить в сообщество.")
+        }
+    }
+
+    fun loadCommunityMembers(accessToken: String, communityId: String): ChatApiResult<List<NexCommunityMember>> {
+        return try {
+            val id = URLEncoder.encode(communityId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/community_members?select=community_id,user_id,role,joined_at&community_id=eq.$id&order=joined_at.asc", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val rows = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexCommunityMember(item.optString("community_id"), item.optString("user_id"),
+                    item.optString("role"), item.optString("joined_at"))
+            }
+            ChatApiResult(true, rows)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить участников сообщества.")
+        }
+    }
+
+    fun updateCommunityMemberRole(
+        accessToken: String, communityId: String, memberId: String, role: String
+    ): ChatApiResult<Boolean> {
+        return try {
+            if (role !in listOf("admin", "member")) return ChatApiResult(false, message = "Недопустимая роль.")
+            val community = URLEncoder.encode(communityId, "UTF-8")
+            val member = URLEncoder.encode(memberId, "UTF-8")
+            val body = JSONObject().put("role", role).toString()
+            val (code, raw) = request("PATCH",
+                "/rest/v1/community_members?community_id=eq.$community&user_id=eq.$member",
+                accessToken, body, "return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось изменить роль участника.")
+        }
+    }
+
+    fun removeCommunityMember(
+        accessToken: String, communityId: String, memberId: String
+    ): ChatApiResult<Boolean> {
+        return try {
+            val community = URLEncoder.encode(communityId, "UTF-8")
+            val member = URLEncoder.encode(memberId, "UTF-8")
+            val (code, raw) = request("DELETE",
+                "/rest/v1/community_members?community_id=eq.$community&user_id=eq.$member",
+                accessToken)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось удалить участника.")
         }
     }
 
