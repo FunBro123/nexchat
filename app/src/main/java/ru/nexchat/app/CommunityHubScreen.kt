@@ -38,6 +38,7 @@ fun CommunityHubScreen(
     var memberships by remember { mutableStateOf(emptyMap<String, String>()) }
     var selectedCommunity by remember { mutableStateOf<NexCommunity?>(null) }
     var channels by remember { mutableStateOf(emptyList<NexCommunityChannel>()) }
+    var members by remember { mutableStateOf(emptyList<NexCommunityMember>()) }
     var selectedChannel by remember { mutableStateOf<NexCommunityChannel?>(null) }
     var messages by remember { mutableStateOf(emptyList<NexCommunityMessage>()) }
     var draft by remember { mutableStateOf("") }
@@ -60,6 +61,11 @@ fun CommunityHubScreen(
     suspend fun reloadChannels(communityId: String) {
         val loaded = withContext(Dispatchers.IO) { SupabaseChat.loadCommunityChannels(accessToken, communityId) }
         if (loaded.success) channels = loaded.value.orEmpty() else notice = loaded.message
+    }
+
+    suspend fun reloadMembers(communityId: String) {
+        val loaded = withContext(Dispatchers.IO) { SupabaseChat.loadCommunityMembers(accessToken, communityId) }
+        if (loaded.success) members = loaded.value.orEmpty() else notice = loaded.message
     }
 
     LaunchedEffect(accessToken, userId) { reloadDirectory() }
@@ -120,6 +126,7 @@ fun CommunityHubScreen(
                                 selectedCommunity = communities.firstOrNull { it.id == result.value }
                                 if (selectedCommunity != null) {
                                     reloadChannels(selectedCommunity!!.id)
+                                    reloadMembers(selectedCommunity!!.id)
                                     screen = "channels"
                                 } else notice = "Сообщество создано. Обнови список, чтобы открыть его."
                                 newName = ""; newDescription = ""
@@ -163,6 +170,7 @@ fun CommunityHubScreen(
                                                 if (role != null || memberships[community.id] != null) {
                                                     selectedCommunity = community
                                                     reloadChannels(community.id)
+                                                    reloadMembers(community.id)
                                                     screen = "channels"
                                                 }
                                                 busy = false
@@ -199,6 +207,49 @@ fun CommunityHubScreen(
                         }
                     }, enabled = !busy && channelName.trim().length >= 2,
                         modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) { Text("Создать канал") }
+                }
+                if (community != null && memberships[community.id] in setOf("owner", "admin")) {
+                    Text("Участники · ${members.size}", color = Color.White, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                    Column(Modifier.fillMaxWidth().heightIn(max = 190.dp).clip(RoundedCornerShape(12.dp))
+                        .background(CommunityPanel).padding(horizontal = 10.dp, vertical = 4.dp)) {
+                        members.forEach { member ->
+                            Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(member.userId.take(12) + "…", color = Color.White, fontSize = 11.sp)
+                                    Text(member.role, color = CommunityMuted, fontSize = 10.sp)
+                                }
+                                if (memberships[community.id] == "owner" && member.role != "owner") {
+                                    TextButton(enabled = !busy, onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            val nextRole = if (member.role == "admin") "member" else "admin"
+                                            val result = withContext(Dispatchers.IO) {
+                                                SupabaseChat.updateCommunityMemberRole(accessToken, community.id, member.userId, nextRole)
+                                            }
+                                            if (result.success) reloadMembers(community.id) else notice = result.message
+                                            busy = false
+                                        }
+                                    }) { Text(if (member.role == "admin") "Снять админа" else "Сделать админом", fontSize = 10.sp) }
+                                }
+                                if (member.role == "member" || (memberships[community.id] == "owner" && member.role == "admin")) {
+                                    TextButton(enabled = !busy && member.userId != userId, onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            val result = withContext(Dispatchers.IO) {
+                                                SupabaseChat.removeCommunityMember(accessToken, community.id, member.userId)
+                                            }
+                                            if (result.success) {
+                                                reloadMembers(community.id)
+                                                reloadDirectory()
+                                            } else notice = result.message
+                                            busy = false
+                                        }
+                                    }) { Text("Удалить", color = Color(0xFFFF8585), fontSize = 10.sp) }
+                                }
+                            }
+                        }
+                    }
                 }
                 if (channels.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
