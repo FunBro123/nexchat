@@ -820,7 +820,7 @@ private fun NexChatApp() {
         if (page == "home" && session != null && userId.isNotBlank()) {
             while (true) {
                 reloadChats()
-                delay(10000)
+                delay(5000)
             }
         }
     }
