@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Person
@@ -305,6 +306,33 @@ private fun NexChatApp() {
                         ChatScreen(
                             chat = chat, messages = messages, currentUserId = userId,
                             draft = draft, onDraft = { draft = it },
+                            onAttach = { uri ->
+                                val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                                val fileName = uri.lastPathSegment?.substringAfterLast('/').substringAfterLast(':')?.take(100) ?: "attachment"
+                                scope.launch {
+                                    notice = "Загружаю вложение…"
+                                    val bytes = withContext(Dispatchers.IO) {
+                                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                    }
+                                    if (bytes == null) {
+                                        notice = "Не удалось прочитать выбранный файл."
+                                    } else {
+                                        val uploaded = withContext(Dispatchers.IO) {
+                                            SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, bytes, fileName, mime)
+                                        }
+                                        if (uploaded.success && uploaded.value != null) {
+                                            val sent = withContext(Dispatchers.IO) {
+                                                SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, fileName, mime, bytes.size.toLong())
+                                            }
+                                            if (sent.success) {
+                                                val updated = withContext(Dispatchers.IO) { SupabaseChat.loadMessages(active.accessToken, chat.id) }
+                                                if (updated.success) messages = updated.value.orEmpty()
+                                                notice = "Вложение отправлено."
+                                            } else notice = sent.message
+                                        } else notice = uploaded.message
+                                    }
+                                }
+                            },
                             onManage = if (chat.isGroup) ({
                                 page = "group_manage"
                                 groupManageNotice = ""
@@ -691,8 +719,11 @@ private fun GroupManageScreen(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, currentUserId: String,
     draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
-    onManage: (() -> Unit)? = null
+    onAttach: (Uri) -> Unit, onManage: (() -> Unit)? = null
 ) {
+    val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) onAttach(uri) }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
@@ -718,6 +749,7 @@ private fun ChatScreen(
             }
         }
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Panel).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { attachmentPicker.launch("*/*") }) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp))
             IconButton(onClick = onSend) { Icon(Icons.Default.Send, "Отправить", tint = Cyan) }
         }
