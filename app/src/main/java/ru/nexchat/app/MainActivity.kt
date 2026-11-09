@@ -1367,13 +1367,16 @@ private fun ChatScreen(
                             Text(message.attachmentName ?: "Изображение", color = Color.White, fontSize = 11.sp,
                                 modifier = Modifier.padding(top = 6.dp))
                         }
+                    } else if (!message.attachmentPath.isNullOrBlank()) {
+                        FileAttachmentBubble(message = message, outgoing = message.senderId == currentUserId) {
+                            onOpenAttachment(message)
+                        }
                     } else {
                         Text(
-                            if (message.attachmentPath != null) "📎 ${message.attachmentName ?: message.body} · открыть" else message.body,
+                            message.body,
                             color = Color.White, fontSize = 14.sp,
                             modifier = Modifier.widthIn(max = 290.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .clickable(enabled = message.attachmentPath != null) { onOpenAttachment(message) }
                                 .background(if (message.senderId == currentUserId) Brush.horizontalGradient(listOf(Accent, Color(0xFF344A8A))) else Brush.horizontalGradient(listOf(Panel, Panel)))
                                 .padding(13.dp)
                         )
@@ -1622,6 +1625,62 @@ private fun RemoteVideoSurface(
     }
     DisposableEffect(renderer) {
         onDispose { runCatching { renderer?.release() } }
+    }
+}
+
+@Composable
+private fun FileAttachmentBubble(
+    message: NexMessage,
+    outgoing: Boolean,
+    onClick: () -> Unit
+) {
+    val mime = message.attachmentMime.orEmpty()
+    val name = message.attachmentName?.takeIf { it.isNotBlank() } ?: "Вложение"
+    val extension = name.substringAfterLast('.', "").uppercase().takeIf { it.isNotBlank() } ?: "FILE"
+    val category = when {
+        mime == "application/pdf" || extension == "PDF" -> "Документ PDF"
+        mime.startsWith("text/") -> "Текстовый файл"
+        mime.contains("word") || extension in listOf("DOC", "DOCX") -> "Документ"
+        mime.contains("spreadsheet") || extension in listOf("XLS", "XLSX", "CSV") -> "Таблица"
+        mime.contains("zip") || extension in listOf("ZIP", "RAR", "7Z") -> "Архив"
+        else -> "Файл · $extension"
+    }
+    val sizeLabel = message.attachmentSize?.takeIf { it > 0 }?.let { bytes ->
+        when {
+            bytes >= 1024L * 1024L -> "%.1f МБ".format(bytes / (1024.0 * 1024.0))
+            bytes >= 1024L -> "%.0f КБ".format(bytes / 1024.0)
+            else -> "$bytes Б"
+        }
+    } ?: "Размер не указан"
+    Row(
+        Modifier.widthIn(min = 210.dp, max = 290.dp)
+            .clip(RoundedCornerShape(17.dp))
+            .background(if (outgoing) Color(0xFF253B70) else Panel)
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier.size(46.dp).clip(RoundedCornerShape(13.dp))
+                .background(Color.White.copy(alpha = .09f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                when {
+                    extension == "PDF" -> "PDF"
+                    extension in listOf("DOC", "DOCX") -> "DOC"
+                    extension in listOf("XLS", "XLSX", "CSV") -> "XLS"
+                    extension in listOf("ZIP", "RAR", "7Z") -> "ZIP"
+                    else -> "FILE"
+                },
+                color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold
+            )
+        }
+        Column(Modifier.weight(1f).padding(start = 11.dp)) {
+            Text(name, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2)
+            Text("$category · $sizeLabel", color = Muted, fontSize = 10.sp, maxLines = 2)
+            Text("Нажми, чтобы открыть", color = Cyan, fontSize = 10.sp, modifier = Modifier.padding(top = 3.dp))
+        }
     }
 }
 
