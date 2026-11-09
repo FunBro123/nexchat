@@ -59,9 +59,6 @@ object VoiceTranscriber {
                 ),
                 tokens = File(model, "tokens.txt").absolutePath,
                 numThreads = max(1, min(4, Runtime.getRuntime().availableProcessors() / 2)),
-                modelType = "transducer",
-                modelingUnit = "bpe",
-                bpeVocab = File(model, "bpe.model").absolutePath
             )
             val recognizer = OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = modelConfig))
             try {
@@ -91,7 +88,7 @@ object VoiceTranscriber {
 
     private suspend fun ensureModel(context: Context, onProgress: (String) -> Unit): File {
         val finalDir = File(context.filesDir, MODEL_DIR)
-        val required = listOf("encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt", "bpe.model")
+        val required = listOf("encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt")
         if (required.all { File(finalDir, it).length() > 100L }) return finalDir
 
         report(onProgress, "Первый запуск: загружаю русскую модель (~26 МБ)…")
