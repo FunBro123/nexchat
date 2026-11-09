@@ -59,6 +59,24 @@ object SupabaseChat {
             ?: "Ошибка сервера ($code)."
     }
 
+    fun createAvatarSignedUrl(accessToken: String, objectPath: String): ChatApiResult<String> {
+        return try {
+            val body = JSONObject().put("expiresIn", 3600).toString()
+            val encodedPath = objectPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+            val (code, raw) = request("POST", "/storage/v1/object/sign/avatars/$encodedPath", accessToken, body)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val signed = JSONObject(raw).optString("signedURL")
+            if (signed.isBlank()) ChatApiResult(false, message = "Не удалось получить ссылку на фото.")
+            else {
+                val absolute = if (signed.startsWith("http")) signed
+                    else BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1" + signed
+                ChatApiResult(true, absolute)
+            }
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось получить защищённую ссылку на фото.")
+        }
+    }
+
     fun uploadAvatar(accessToken: String, userId: String, bytes: ByteArray, mimeType: String): ChatApiResult<String> {
         return try {
             if (bytes.isEmpty() || bytes.size > 5 * 1024 * 1024) {
