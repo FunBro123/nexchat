@@ -6,6 +6,9 @@ plugins {
 
 val supabaseUrl = providers.gradleProperty("SUPABASE_URL").orElse(providers.environmentVariable("SUPABASE_URL")).getOrElse("")
 val supabaseKey = providers.gradleProperty("SUPABASE_ANON_KEY").orElse(providers.environmentVariable("SUPABASE_ANON_KEY")).getOrElse("")
+val turnUrls = providers.gradleProperty("NEXCHAT_TURN_URLS").orElse(providers.environmentVariable("NEXCHAT_TURN_URLS")).getOrElse("")
+val turnUsername = providers.gradleProperty("NEXCHAT_TURN_USERNAME").orElse(providers.environmentVariable("NEXCHAT_TURN_USERNAME")).getOrElse("")
+val turnCredential = providers.gradleProperty("NEXCHAT_TURN_CREDENTIAL").orElse(providers.environmentVariable("NEXCHAT_TURN_CREDENTIAL")).getOrElse("")
 fun buildConfigString(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
 
 android {
@@ -19,6 +22,9 @@ android {
         versionName = "0.2.0"
         buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrl))
         buildConfigField("String", "SUPABASE_ANON_KEY", buildConfigString(supabaseKey))
+        buildConfigField("String", "NEXCHAT_TURN_URLS", buildConfigString(turnUrls))
+        buildConfigField("String", "NEXCHAT_TURN_USERNAME", buildConfigString(turnUsername))
+        buildConfigField("String", "NEXCHAT_TURN_CREDENTIAL", buildConfigString(turnCredential))
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
