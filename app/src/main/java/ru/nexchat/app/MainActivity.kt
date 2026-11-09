@@ -73,7 +73,7 @@ private suspend fun compressVideoForChat(context: android.content.Context, sourc
         ).setEffects(
             androidx.media3.transformer.Effects(
                 emptyList(),
-                listOf(androidx.media3.effect.Presentation.createForHeight(720))
+                listOf(androidx.media3.effect.Presentation.createForHeight(480))
             )
         ).build()
         val transformer = androidx.media3.transformer.Transformer.Builder(context)
@@ -1369,10 +1369,14 @@ private fun VideoMessageRecorder(
         )
     ) {
         Box(Modifier.fillMaxSize().background(Color.Black)) {
-            AndroidView(
-                factory = { previewView },
-                modifier = Modifier.fillMaxSize()
-            )
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(280.dp).clip(CircleShape).background(Color(0xFF101827))) {
+                    AndroidView(
+                        factory = { previewView },
+                        modifier = Modifier.fillMaxSize().clip(CircleShape)
+                    )
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -1965,35 +1969,67 @@ private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
         }.getOrNull()
     }
     DisposableEffect(player) { onDispose { runCatching { player?.release() } } }
-    Row(
-        Modifier.widthIn(min = 210.dp, max = 270.dp).clip(RoundedCornerShape(18.dp))
-            .background(Panel).clickable(enabled = player != null) { showPlayer = true }.padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(Modifier.size(62.dp).clip(RoundedCornerShape(14.dp))
-            .background(Brush.linearGradient(listOf(Accent, Color(0xFF263D70)))), contentAlignment = Alignment.Center) {
-            Icon(Icons.Default.Videocam, null, tint = Color.White, modifier = Modifier.size(30.dp))
-            Text("▶", color = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp), fontSize = 11.sp)
-        }
-        Column(Modifier.weight(1f).padding(start = 11.dp)) {
-            Text("Видеосообщение", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-            Text(if (player == null) "Загружаю…" else if (failed) "Ошибка воспроизведения" else "Нажми, чтобы посмотреть", color = Muted, fontSize = 10.sp)
-        }
-    }
-    if (showPlayer && player != null) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { player.pause(); showPlayer = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF080E1B)).padding(12.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(message.attachmentName ?: "Видеосообщение", color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
-                    TextButton(onClick = { player.pause(); showPlayer = false }) { Text("Закрыть", color = Cyan) }
-                }
+    Column(Modifier.width(190.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier.size(176.dp).clip(CircleShape)
+                .background(Brush.linearGradient(listOf(Accent, Color(0xFF263D70))))
+                .clickable(enabled = player != null) { showPlayer = true },
+            contentAlignment = Alignment.Center
+        ) {
+            if (player != null) {
                 AndroidView(
-                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)),
-                    factory = { androidx.media3.ui.PlayerView(it).apply { this.player = player; useController = true } },
+                    modifier = Modifier.fillMaxSize().clip(CircleShape),
+                    factory = { viewContext ->
+                        androidx.media3.ui.PlayerView(viewContext).apply {
+                            this.player = player
+                            useController = false
+                            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        }
+                    },
                     update = { it.player = player }
                 )
-                Text("Видео воспроизводится внутри NEXCHAT", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
+            }
+            Box(Modifier.align(Alignment.Center).size(54.dp).clip(CircleShape)
+                .background(Color(0x99050A14)), contentAlignment = Alignment.Center) {
+                Text(if (failed) "!" else if (player == null) "…" else "▶",
+                    color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Text(
+            if (failed) "Не удалось загрузить видео" else if (player == null) "Загружаю видео…" else "Видеосообщение",
+            color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 6.dp)
+        )
+    }
+    if (showPlayer && player != null) {
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = { player.pause(); showPlayer = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(18.dp).clip(RoundedCornerShape(22.dp))
+                    .background(Color(0xFF080E1B)).padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(message.attachmentName ?: "Видеосообщение", color = Color.White,
+                        modifier = Modifier.weight(1f), maxLines = 1)
+                    TextButton(onClick = { player.pause(); showPlayer = false }) {
+                        Text("Закрыть", color = Cyan)
+                    }
+                }
+                AndroidView(
+                    modifier = Modifier.size(280.dp).clip(CircleShape).background(Color.Black),
+                    factory = { viewContext ->
+                        androidx.media3.ui.PlayerView(viewContext).apply {
+                            this.player = player
+                            useController = true
+                            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                        }
+                    },
+                    update = { it.player = player }
+                )
+                Text("Круглое видеосообщение", color = Muted, fontSize = 11.sp,
+                    modifier = Modifier.padding(top = 10.dp))
             }
         }
     }
