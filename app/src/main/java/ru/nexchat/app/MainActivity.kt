@@ -257,8 +257,24 @@ private fun NexChatApp() {
                                 "cancel" -> "Звонок отменён."
                                 else -> "Собеседник завершил звонок."
                             }
+                            val finalStatus = when (signal.signalType) {
+                                "reject" -> "rejected"
+                                "busy" -> "missed"
+                                "cancel" -> "cancelled"
+                                else -> if (callWasConnected) "completed" else "missed"
+                            }
+                            val duration = if (callWasConnected) ((System.currentTimeMillis() - callStartedAtMillis) / 1000L).coerceAtLeast(0) else 0L
+                            withContext(Dispatchers.IO) {
+                                SupabaseChat.finishCallHistory(active.accessToken, callId, finalStatus, duration)
+                            }
                             ended = true
                         } else {
+                            if (signal.signalType == "answer") {
+                                callWasConnected = true
+                                withContext(Dispatchers.IO) {
+                                    SupabaseChat.updateCallHistoryStatus(active.accessToken, callId, "ongoing")
+                                }
+                            }
                             engine.handleSignal(signal.signalType, signal.payload)
                         }
                     }
