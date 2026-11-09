@@ -635,11 +635,29 @@ private fun NexChatApp() {
                                 val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.take(100) ?: "attachment"
                                 scope.launch {
                                     notice = "Загружаю вложение…"
-                                    val bytes = withContext(Dispatchers.IO) {
-                                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                    val attachmentRead = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            context.contentResolver.openInputStream(uri)?.use { input ->
+                                                val output = java.io.ByteArrayOutputStream()
+                                                val buffer = ByteArray(8192)
+                                                var total = 0
+                                                while (true) {
+                                                    val count = input.read(buffer)
+                                                    if (count < 0) break
+                                                    total += count
+                                                    if (total > 20 * 1024 * 1024) {
+                                                        throw IllegalArgumentException("Файл больше 20 МБ.")
+                                                    }
+                                                    output.write(buffer, 0, count)
+                                                }
+                                                output.toByteArray()
+                                            }
+                                        }
                                     }
+                                    val bytes = attachmentRead.getOrNull()
                                     if (bytes == null) {
-                                        notice = "Не удалось прочитать выбранный файл."
+                                        notice = attachmentRead.exceptionOrNull()?.message
+                                            ?: "Не удалось прочитать выбранный файл."
                                     } else {
                                         val uploaded = withContext(Dispatchers.IO) {
                                             SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, bytes, fileName, mime)
