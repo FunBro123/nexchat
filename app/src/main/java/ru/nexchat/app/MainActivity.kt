@@ -1264,6 +1264,206 @@ private fun GroupManageScreen(
 }
 
 @Composable
+private fun VideoMessageRecorder(
+    onClose: () -> Unit,
+    onRecorded: (Uri) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var frontCamera by remember { mutableStateOf(true) }
+    var cameraError by remember { mutableStateOf("") }
+    var recording by remember { mutableStateOf(false) }
+    var locked by remember { mutableStateOf(false) }
+    var recordingObject by remember { mutableStateOf<androidx.camera.video.Recording?>(null) }
+    var videoCapture by remember { mutableStateOf<androidx.camera.video.VideoCapture<androidx.camera.video.Recorder>?>(null) }
+    val previewView = remember {
+        androidx.camera.view.PreviewView(context).apply {
+            scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
+            implementationMode = androidx.camera.view.PreviewView.ImplementationMode.COMPATIBLE
+        }
+    }
+    val provider by produceState<androidx.camera.lifecycle.ProcessCameraProvider?>(initialValue = null) {
+        val future = androidx.camera.lifecycle.ProcessCameraProvider.getInstance(context)
+        future.addListener({ value = runCatching { future.get() }.getOrNull() },
+            androidx.core.content.ContextCompat.getMainExecutor(context))
+    }
+    LaunchedEffect(provider, frontCamera) {
+        val cameraProvider = provider ?: return@LaunchedEffect
+        runCatching {
+            cameraProvider.unbindAll()
+            val preview = androidx.camera.core.Preview.Builder().build().also {
+                it.setSurfaceProvider(previewView.surfaceProvider)
+            }
+            val recorder = androidx.camera.video.Recorder.Builder()
+                .setQualitySelector(androidx.camera.video.QualitySelector.from(androidx.camera.video.Quality.HD))
+                .build()
+            val capture = androidx.camera.video.VideoCapture.withOutput(recorder)
+            val selector = if (frontCamera) androidx.camera.core.CameraSelector.DEFAULT_FRONT_CAMERA
+                else androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA
+            cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
+            videoCapture = capture
+            cameraError = ""
+        }.onFailure {
+            videoCapture = null
+            cameraError = "Не удалось открыть камеру: ${it.message ?: "проверь разрешения"}"
+        }
+    }
+    fun stopRecording() {
+        recordingObject?.stop()
+        recordingObject = null
+        recording = false
+        locked = false
+    }
+    fun startRecording() {
+        val capture = videoCapture ?: run {
+            cameraError = "Камера ещё запускается. Попробуй через секунду."
+            return
+        }
+        if (recordingObject != null) return
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "NEXCHAT_${System.currentTimeMillis()}.mp4")
+            put(android.provider.MediaStore.MediaColumns.MIME_TYPE, "video/mp4")
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "Movies/NEXCHAT")
+            }
+        }
+        val output = androidx.camera.video.MediaStoreOutputOptions.Builder(
+            context.contentResolver, android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        ).setContentValues(values).build()
+        runCatching {
+            recordingObject = capture.output.prepareRecording(context, output)
+                .withAudioEnabled()
+                .start(androidx.core.content.ContextCompat.getMainExecutor(context)) { event ->
+                    if (event is androidx.camera.video.VideoRecordEvent.Finalize) {
+                        recordingObject = null
+                        recording = false
+                        locked = false
+                        if (!event.hasError()) onRecorded(event.outputResults.outputUri)
+                        else cameraError = "Не удалось сохранить видео (код ${event.error})."
+                    }
+                }
+            recording = true
+            cameraError = ""
+        }.onFailure {
+            recordingObject = null
+            recording = false
+            cameraError = "Не удалось начать запись: ${it.message ?: "ошибка камеры"}"
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { recordingObject?.stop() }
+            recordingObject = null
+            runCatching { provider?.unbindAll() }
+        }
+    }
+    androidx.compose.ui.window.Dialog(
+        onDismissRequest = { if (!recording) onClose() },
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(Modifier.fillMaxSize().background(Color.Black)) {
+            AndroidView(
+                factory = { previewView },
+                modifier = Modifier.fillMaxSize()
+            )
+            Row(
+                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onClose, enabled = !recording) {
+                    Icon(Icons.Default.ArrowBack, "Закрыть камеру", tint = Color.White)
+                }
+                Text("Видеосообщение", color = Color.White, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.weight(1f))
+                IconButton(onClick = { if (!recording) frontCamera = !frontCamera },
+                    enabled = !recording && cameraError.isEmpty()) {
+                    Icon(Icons.Default.Cameraswitch, "Переключить камеру", tint = Color.White)
+                }
+            }
+            Column(
+                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD000000))))
+                    .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (recording) {
+                    Text(if (locked) "Запись продолжается · нажми стоп" else "● ИДЁТ ЗАПИСЬ · проведи вверх, чтобы закрепить",
+                        color = Color(0xFFFF7777), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                } else {
+                    Text("Удерживай кнопку для записи · проведи вверх, чтобы продолжить без удержания",
+                        color = Color.White, fontSize = 11.sp)
+                }
+                if (cameraError.isNotBlank()) {
+                    Text(cameraError, color = Color(0xFFFFAAAA), fontSize = 11.sp,
+                        modifier = Modifier.padding(top = 8.dp))
+                }
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly) {
+                    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                        if (recording && locked) {
+                            IconButton(onClick = stopRecording) {
+                                Icon(Icons.Default.Stop, "Остановить запись", tint = Color.White,
+                                    modifier = Modifier.size(36.dp))
+                            }
+                        }
+                    }
+                    Box(
+                        Modifier.size(86.dp).clip(CircleShape)
+                            .background(if (recording) Color(0xFFFF4E61) else Color.White)
+                            .padding(6.dp)
+                            .clip(CircleShape)
+                            .background(if (recording) Color(0xFFFF4E61) else Color(0xFFDD4055))
+                            .pointerInput(recording, locked, videoCapture) {
+                                androidx.compose.foundation.gestures.awaitEachGesture {
+                                    val down = androidx.compose.foundation.gestures.awaitFirstDown(requireUnconsumed = false)
+                                    val longPress = androidx.compose.foundation.gestures.awaitLongPressOrCancellation(down.id)
+                                    if (longPress != null && !recording) {
+                                        startRecording()
+                                        var didLock = false
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!didLock && down.position.y - change.position.y > 85f) {
+                                                didLock = true
+                                                locked = true
+                                            }
+                                            if (!change.pressed) {
+                                                if (!didLock) stopRecording()
+                                                break
+                                            }
+                                            change.consume()
+                                        }
+                                    }
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(if (recording) "●" else "●", color = Color.White, fontSize = 32.sp)
+                    }
+                    Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
+                        if (recording && locked) {
+                            IconButton(onClick = stopRecording) {
+                                Icon(Icons.Default.Stop, "Завершить", tint = Color.White,
+                                    modifier = Modifier.size(36.dp))
+                            }
+                        }
+                    }
+                }
+                if (recording && locked) {
+                    TextButton(onClick = stopRecording, modifier = Modifier.padding(top = 8.dp)) {
+                        Text("Завершить и отправить", color = Color.White)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String,
@@ -1337,58 +1537,20 @@ private fun ChatScreen(
     val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) onAttach(uri) }
-    var pendingCircleVideo by remember { mutableStateOf(false) }
-    val circleVideoLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val videoUri = result.data?.data
-        if (result.resultCode == android.app.Activity.RESULT_OK && videoUri != null) {
-            recordNotice = "Подготавливаю видеосообщение…"
-            onAttach(videoUri)
-        } else if (result.resultCode == android.app.Activity.RESULT_OK) {
-            recordNotice = "Камера завершила запись, но не вернула видео. Попробуй ещё раз."
-        } else {
-            recordNotice = "Запись видео отменена."
-        }
-    }
-    val circleVideoPermission = rememberLauncherForActivityResult(
+    var showVideoRecorder by remember { mutableStateOf(false) }
+    val videoMessagePermission = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         if (permissions[android.Manifest.permission.CAMERA] == true &&
-            permissions[android.Manifest.permission.RECORD_AUDIO] == true && pendingCircleVideo
-        ) {
-            val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
-                putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 15)
-                putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
-                putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 45L * 1024L * 1024L)
-            }
-            if (intent.resolveActivity(context.packageManager) != null) circleVideoLauncher.launch(intent)
-            else recordNotice = "На устройстве не найдено приложение камеры."
-        } else {
-            recordNotice = "Разреши доступ к камере и микрофону, чтобы записать видеосообщение."
-        }
+            permissions[android.Manifest.permission.RECORD_AUDIO] == true
+        ) showVideoRecorder = true
+        else recordNotice = "Разреши доступ к камере и микрофону для видеосообщений."
     }
-    fun launchCircleVideo() {
-        pendingCircleVideo = false
-        val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
-            putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 15)
-            putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
-            putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 45L * 1024L * 1024L)
-        }
-        if (intent.resolveActivity(context.packageManager) != null) {
-            circleVideoLauncher.launch(intent)
-        } else {
-            recordNotice = "На устройстве не найдено приложение камеры."
-        }
-    }
-    fun requestCircleVideo() {
-        pendingCircleVideo = true
+    fun requestVideoMessage() {
         val required = arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
         if (required.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
-            launchCircleVideo()
-        } else {
-            circleVideoPermission.launch(required)
-        }
+            showVideoRecorder = true
+        } else videoMessagePermission.launch(required)
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1499,24 +1661,9 @@ private fun ChatScreen(
         }
         if (recordNotice.isNotBlank()) Text(recordNotice, color = if (recording) Color(0xFFFFC477) else Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Panel).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(
-                onClick = {
-                    runCatching {
-                        pendingCircleVideo = true
-                        val required = arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
-                        if (required.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
-                            val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
-                                putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 15)
-                                putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
-                                putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 45L * 1024L * 1024L)
-                            }
-                            if (intent.resolveActivity(context.packageManager) != null) circleVideoLauncher.launch(intent)
-                            else recordNotice = "На устройстве не найдено приложение камеры."
-                        } else circleVideoPermission.launch(required)
-                    }.onFailure { recordNotice = "Не удалось открыть камеру: ${it.message ?: "неизвестная ошибка"}" }
-                },
-                enabled = !recording
-            ) { Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent) }
+            IconButton(onClick = { requestVideoMessage() }, enabled = !recording) {
+                Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent)
+            }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
             IconButton(onClick = {
@@ -1542,6 +1689,17 @@ private fun ChatScreen(
         }
     }
 }
+
+    if (showVideoRecorder) {
+        VideoMessageRecorder(
+            onClose = { showVideoRecorder = false },
+            onRecorded = { uri ->
+                showVideoRecorder = false
+                recordNotice = "Подготавливаю видеосообщение…"
+                onAttach(uri)
+            }
+        )
+    }
 
 @Composable
 private fun CallHistoryScreen(
