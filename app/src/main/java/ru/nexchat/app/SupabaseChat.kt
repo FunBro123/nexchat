@@ -11,7 +11,7 @@ import java.time.Instant
 data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
 data class NexSearchUser(val username: String, val displayName: String, val avatarUrl: String?)
-data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String)
+data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
 data class NexCallHistory(
@@ -383,7 +383,41 @@ object SupabaseChat {
                 updatedAt = chat.optString("created_at")
             )
         }
-        ChatApiResult(true, chats)
+        // Resolve private avatars for direct-chat peers in two batched queries.
+        val chatIds = chats.filterNot { it.isGroup }.map { it.id }.distinct()
+        if (chatIds.isEmpty()) return ChatApiResult(true, chats)
+        val idsParam = chatIds.joinToString(",") { it }
+        val (membersCode, membersRaw) = request(
+            "GET", "/rest/v1/chat_members?select=chat_id,user_id&chat_id=in.($idsParam)&user_id=neq.$uid", accessToken
+        )
+        if (membersCode !in 200..299) return ChatApiResult(true, chats)
+        val members = JSONArray(membersRaw)
+        val peerByChat = (0 until members.length()).mapNotNull { i ->
+            val item = members.optJSONObject(i) ?: return@mapNotNull null
+            val chatId = item.optString("chat_id")
+            val peerId = item.optString("user_id")
+            if (chatId.isBlank() || peerId.isBlank()) null else chatId to peerId
+        }.toMap()
+        val peerIds = peerByChat.values.distinct()
+        if (peerIds.isEmpty()) return ChatApiResult(true, chats)
+        val peerParam = peerIds.joinToString(",") { it }
+        val (profilesCode, profilesRaw) = request(
+            "GET", "/rest/v1/profiles?select=id,avatar_path&id=in.($peerParam)", accessToken
+        )
+        if (profilesCode !in 200..299) return ChatApiResult(true, chats)
+        val profiles = JSONArray(profilesRaw)
+        val avatarByUser = (0 until profiles.length()).mapNotNull { i ->
+            val item = profiles.optJSONObject(i) ?: return@mapNotNull null
+            val peerId = item.optString("id")
+            val path = item.optString("avatar_path").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val signed = createAvatarSignedUrl(accessToken, path)
+            if (peerId.isBlank() || !signed.success || signed.value.isNullOrBlank()) null
+            else peerId to signed.value
+        }.toMap()
+        val withAvatars = chats.map { chat ->
+            chat.copy(avatarUrl = peerByChat[chat.id]?.let { avatarByUser[it] })
+        }
+        ChatApiResult(true, withAvatars)
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось загрузить список чатов.")
         }
