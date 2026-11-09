@@ -13,14 +13,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
-import org.apache.commons.compress.compressors.bzip2.BZip2CompressorInputStream
 import java.io.BufferedInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.floor
@@ -29,13 +25,11 @@ import kotlin.math.min
 
 /**
  * Fully on-device Russian speech transcription.
- * The compact INT8 Zipformer model is downloaded once and kept in private app storage.
+ * The compact INT8 Zipformer model is bundled in the APK and copied to private app storage.
  * Audio is decoded locally and is never sent to a transcription API.
  */
 object VoiceTranscriber {
     private const val MODEL_DIR = "nexchat-small-zipformer-ru-2024-09-18"
-    private const val MODEL_ARCHIVE =
-        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-small-zipformer-ru-2024-09-18.tar.bz2"
     private const val TARGET_SAMPLE_RATE = 16000
     private const val MAX_AUDIO_BYTES = 30L * 1024L * 1024L
 
@@ -107,75 +101,40 @@ object VoiceTranscriber {
         val required = listOf("encoder.int8.onnx", "decoder.onnx", "joiner.int8.onnx", "tokens.txt")
         if (required.all { File(finalDir, it).length() > 100L }) return finalDir
 
-        report(onProgress, "Первый запуск: загружаю русскую модель (~26 МБ)…")
-        val archive = File(context.cacheDir, "nexchat-asr-model.tar.bz2")
+        report(onProgress, "Подготавливаю встроенную модель распознавания…")
         val staging = File(context.filesDir, "$MODEL_DIR.tmp")
         staging.deleteRecursively()
-        staging.mkdirs()
-        return try {
-            val connection = (URL(MODEL_ARCHIVE).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 30000
-                readTimeout = 180000
-                instanceFollowRedirects = true
-                requestMethod = "GET"
-                setRequestProperty("User-Agent", "NEXCHAT-Android")
-            }
-            try {
-                if (connection.responseCode !in 200..299) {
-                    throw java.io.IOException("Не удалось скачать модель распознавания (" + connection.responseCode + ").")
-                }
-                connection.inputStream.use { input ->
-                    FileOutputStream(archive).use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        var total = 0L
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            total += count
-                            if (total > 100L * 1024L * 1024L) {
-                                throw java.io.IOException("Архив модели превышает допустимый размер.")
-                            }
-                            output.write(buffer, 0, count)
-                        }
+        if (!staging.mkdirs() && !staging.isDirectory) {
+            throw java.io.IOException("Не удалось подготовить файлы модели.")
+        }
+        try {
+            for (name in required) {
+                context.assets.open("asr-model/$name").use { input ->
+                    FileOutputStream(File(staging, name)).use { output ->
+                        input.copyTo(output, 64 * 1024)
                     }
                 }
-            } finally {
-                connection.disconnect()
             }
-
-            report(onProgress, "Устанавливаю модель распознавания…")
-            val allowed = required.toSet() + "LICENSE"
-            BufferedInputStream(archive.inputStream()).use { buffered ->
-                BZip2CompressorInputStream(buffered).use { bzip ->
-                    TarArchiveInputStream(bzip).use { tar ->
-                        while (true) {
-                            val entry = tar.nextTarEntry ?: break
-                            if (!entry.isFile) continue
-                            val name = entry.name.substringAfterLast('/')
-                            if (name !in allowed) continue
-                            val target = File(staging, name)
-                            FileOutputStream(target).use { output ->
-                                tar.copyTo(output, 64 * 1024)
-                            }
-                        }
+            runCatching {
+                context.assets.open("asr-model/LICENSE").use { input ->
+                    FileOutputStream(File(staging, "LICENSE")).use { output ->
+                        input.copyTo(output)
                     }
                 }
             }
             if (!required.all { File(staging, it).length() > 100L }) {
-                throw java.io.IOException("Архив модели неполный. Попробуй ещё раз.")
+                throw java.io.IOException("Встроенная модель неполная. Переустанови приложение.")
             }
             finalDir.deleteRecursively()
             if (!staging.renameTo(finalDir)) {
                 staging.copyRecursively(finalDir, overwrite = true)
                 staging.deleteRecursively()
             }
-            report(onProgress, "Модель готова.")
-            finalDir
+            report(onProgress, "Модель распознавания готова.")
+            return finalDir
         } catch (error: Exception) {
             staging.deleteRecursively()
             throw error
-        } finally {
-            archive.delete()
         }
     }
 
