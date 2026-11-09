@@ -991,6 +991,23 @@ object SupabaseChat {
         }
     }
 
+    fun findGroupCallPeers(accessToken: String, chatId: String, currentUserId: String): ChatApiResult<List<String>> {
+        return try {
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val user = URLEncoder.encode(currentUserId, "UTF-8")
+            val path = "/rest/v1/chat_members?select=user_id&chat_id=eq.$chat&user_id=neq.$user&order=created_at.asc"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val ids = (0 until array.length()).mapNotNull { i ->
+                array.optJSONObject(i)?.optString("user_id")?.takeIf { it.isNotBlank() }
+            }.distinct()
+            ChatApiResult(true, ids)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось получить участников группы.")
+        }
+    }
+
     fun sendCallSignal(
         accessToken: String, callId: String, chatId: String,
         fromUserId: String, toUserId: String, signalType: String,
@@ -1018,7 +1035,7 @@ object SupabaseChat {
         return try {
             val user = URLEncoder.encode(userId, "UTF-8")
             val since = URLEncoder.encode(Instant.now().minusSeconds(60).toString(), "UTF-8")
-            val path = "/rest/v1/call_signals?select=id,call_id,chat_id,from_user_id,to_user_id,signal_type,payload,created_at&to_user_id=eq.$user&signal_type=eq.offer&created_at=gte.$since&order=created_at.desc&limit=5"
+            val path = "/rest/v1/call_signals?select=id,call_id,chat_id,from_user_id,to_user_id,signal_type,payload,created_at&to_user_id=eq.$user&signal_type=in.(offer,group_invite)&created_at=gte.$since&order=created_at.desc&limit=10"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
