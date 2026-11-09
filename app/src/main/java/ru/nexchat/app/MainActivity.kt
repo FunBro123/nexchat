@@ -1,6 +1,7 @@
 package ru.nexchat.app
 
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
+import coil.compose.AsyncImage
 import androidx.compose.runtime.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -75,6 +77,8 @@ private fun NexChatApp() {
     var searchBusy by remember { mutableStateOf(false) }
     var profileUsername by remember { mutableStateOf("") }
     var profileDisplayName by remember { mutableStateOf("") }
+    var profileAvatarPath by remember { mutableStateOf<String?>(null) }
+    var profileAvatarUrl by remember { mutableStateOf<String?>(null) }
     var profileNotice by remember { mutableStateOf("") }
     var profileBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -148,6 +152,8 @@ private fun NexChatApp() {
                                 if (result.success && result.value != null) {
                                     profileUsername = result.value.username
                                     profileDisplayName = result.value.displayName
+                                    profileAvatarPath = result.value.avatarPath
+                                    profileAvatarUrl = result.value.avatarPath?.let { BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/public/avatars/" + it }
                                 } else profileNotice = result.message
                             }
                             profileBusy = false
@@ -233,9 +239,41 @@ private fun NexChatApp() {
                     username = profileUsername,
                     onUsername = { profileUsername = it },
                     displayName = profileDisplayName,
+                    avatarUrl = profileAvatarUrl,
                     onDisplayName = { profileDisplayName = it },
                     notice = profileNotice,
                     busy = profileBusy,
+                    onPhotoSelected = { uri ->
+                        val active = session
+                        if (active != null) {
+                            profileBusy = true
+                            profileNotice = "Загружаю фотографию…"
+                            scope.launch {
+                                val mime = contentResolver.getType(uri) ?: "image/jpeg"
+                                val bytes = withContext(Dispatchers.IO) {
+                                    contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                }
+                                if (bytes == null) {
+                                    profileNotice = "Не удалось прочитать выбранное фото."
+                                } else {
+                                    val uploaded = withContext(Dispatchers.IO) {
+                                        SupabaseChat.uploadAvatar(active.accessToken, userId, bytes, mime)
+                                    }
+                                    if (uploaded.success && uploaded.value != null) {
+                                        profileAvatarPath = uploaded.value
+                                        val saved = withContext(Dispatchers.IO) {
+                                            SupabaseChat.updateMyProfile(active.accessToken, userId, profileUsername, profileDisplayName, uploaded.value)
+                                        }
+                                        if (saved.success) {
+                                            profileAvatarUrl = BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/public/avatars/" + uploaded.value + "?v=" + System.currentTimeMillis()
+                                            profileNotice = "Фото профиля обновлено."
+                                        } else profileNotice = saved.message
+                                    } else profileNotice = uploaded.message
+                                }
+                                profileBusy = false
+                            }
+                        }
+                    },
                     onSave = {
                         val active = session
                         if (active != null) {
@@ -244,12 +282,14 @@ private fun NexChatApp() {
                             scope.launch {
                                 val result = withContext(Dispatchers.IO) {
                                     SupabaseChat.updateMyProfile(
-                                        active.accessToken, userId, profileUsername, profileDisplayName
+                                        active.accessToken, userId, profileUsername, profileDisplayName, profileAvatarPath
                                     )
                                 }
                                 if (result.success && result.value != null) {
                                     profileUsername = result.value.username
                                     profileDisplayName = result.value.displayName
+                                    profileAvatarPath = result.value.avatarPath
+                                    profileAvatarUrl = result.value.avatarPath?.let { BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/public/avatars/" + it }
                                     profileNotice = "Профиль сохранён."
                                 } else profileNotice = result.message
                                 profileBusy = false
@@ -370,12 +410,17 @@ private fun ProfileScreen(
     onUsername: (String) -> Unit,
     displayName: String,
     onDisplayName: (String) -> Unit,
+    avatarUrl: String?,
+    onPhotoSelected: (Uri) -> Unit,
     notice: String,
     busy: Boolean,
     onSave: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
+    val photoPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri -> if (uri != null) onPhotoSelected(uri) }
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -384,7 +429,14 @@ private fun ProfileScreen(
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
             Text("Профиль", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         }
-        Text("Настрой публичное имя и уникальный ник NEXCHAT.", color = Muted, fontSize = 12.sp)
+        Text("Настрой имя, ник и фотографию профиля.", color = Muted, fontSize = 12.sp)
+        if (!avatarUrl.isNullOrBlank()) {
+            AsyncImage(model = avatarUrl, contentDescription = "Фото профиля", modifier = Modifier.size(104.dp).clip(CircleShape))
+        } else {
+            Avatar(displayName.ifBlank { username }, 104)
+        }
+        OutlinedButton(onClick = { photoPicker.launch("image/*") }, enabled = !busy) { Text("Выбрать фотографию") }
+        Text("JPG, PNG или WebP · до 5 МБ", color = Muted, fontSize = 11.sp)
         InfoCard("Электронная почта", email)
         OutlinedTextField(
             value = displayName, onValueChange = onDisplayName,
