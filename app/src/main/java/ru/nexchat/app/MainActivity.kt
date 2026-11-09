@@ -201,6 +201,11 @@ private fun NexChatApp() {
     var callHistory by remember { mutableStateOf(emptyList<NexCallHistory>()) }
     var chatCallHistory by remember { mutableStateOf(emptyList<NexCallHistory>()) }
     var callEngine by remember { mutableStateOf<NexRtcEngine?>(null) }
+    var groupCallEngine by remember { mutableStateOf<GroupCallMeshEngine?>(null) }
+    var activeGroupCall by remember { mutableStateOf(false) }
+    var groupCallParticipants by remember { mutableStateOf(emptyList<NexGroupCallParticipant>()) }
+    val groupPeerStates = remember { mutableStateMapOf<String, String>() }
+    val groupRemoteTracks = remember { mutableStateMapOf<String, VideoTrack>() }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var callMicrophoneEnabled by remember { mutableStateOf(true) }
     var callCameraEnabled by remember { mutableStateOf(true) }
@@ -259,7 +264,29 @@ private fun NexChatApp() {
             return
         }
         if (chat.isGroup) {
-            notice = "Пока доступны звонки один на один."
+            scope.launch {
+                notice = "Подготавливаю групповой звонок…"
+                val peers = withContext(Dispatchers.IO) { SupabaseChat.findGroupCallPeers(active.accessToken, chat.id, userId) }
+                if (!peers.success) { notice = peers.message; return@launch }
+                val participantIds = peers.value.orEmpty().distinct().take(4)
+                if (participantIds.isEmpty()) { notice = "В группе нет других участников для звонка."; return@launch }
+                val newCallId = UUID.randomUUID().toString()
+                val created = withContext(Dispatchers.IO) { SupabaseChat.createGroupCall(active.accessToken, newCallId, chat.id, userId, if (video) "video" else "audio", participantIds) }
+                if (!created.success) { notice = created.message; return@launch }
+                var inviteError = ""
+                participantIds.forEach { peerId ->
+                    val sent = withContext(Dispatchers.IO) { SupabaseChat.sendCallSignal(active.accessToken, newCallId, chat.id, userId, peerId, "group_invite", org.json.JSONObject().put("video", video).put("group", true).put("title", chat.title)) }
+                    if (!sent.success && inviteError.isBlank()) inviteError = sent.message
+                }
+                activeCallId = newCallId; activeCallChatId = chat.id; activeCallPeerId = null
+                activeCallTitle = chat.title; activeCallVideo = video; activeGroupCall = true
+                groupCallParticipants = emptyList(); groupPeerStates.clear(); groupRemoteTracks.clear()
+                incomingCall = false; callAccepted = true; incomingOffer = null
+                callWasConnected = false; callStartedAtMillis = 0L
+                callMicrophoneEnabled = true; callCameraEnabled = true
+                callStatus = if (inviteError.isBlank()) "Приглашаем участников…" else "Звонок создан, ошибка приглашения: $inviteError"
+                processedCallSignalIds.clear(); page = "call"; notice = ""
+            }
             return
         }
         scope.launch {
@@ -299,6 +326,11 @@ private fun NexChatApp() {
     fun clearActiveCall() {
         runCatching { callEngine?.close() }
         callEngine = null
+        runCatching { groupCallEngine?.close() }
+        groupCallEngine = null
+        activeGroupCall = false
+        groupCallParticipants = emptyList()
+        groupPeerStates.clear(); groupRemoteTracks.clear()
         remoteVideoTrack = null
         activeCallId = null
         activeCallChatId = null
@@ -333,17 +365,18 @@ private fun NexChatApp() {
             val offer = result.value.orEmpty().firstOrNull { it.id !in processedCallSignalIds }
             if (offer != null) {
                 processedCallSignalIds.add(offer.id)
+                activeGroupCall = offer.signalType == "group_invite"
                 activeCallId = offer.callId
                 callStartedAtMillis = System.currentTimeMillis()
                 callWasConnected = false
                 activeCallChatId = offer.chatId
-                activeCallPeerId = offer.fromUserId
-                activeCallTitle = chats.firstOrNull { it.id == offer.chatId }?.title ?: "Входящий звонок"
+                activeCallPeerId = if (activeGroupCall) null else offer.fromUserId
+                activeCallTitle = if (activeGroupCall) offer.payload.optString("title").ifBlank { chats.firstOrNull { it.id == offer.chatId }?.title ?: "Групповой звонок" } else chats.firstOrNull { it.id == offer.chatId }?.title ?: "Входящий звонок"
                 activeCallVideo = offer.payload.optBoolean("video", false)
                 incomingCall = true
                 callAccepted = false
                 incomingOffer = offer
-                callStatus = if (activeCallVideo) "Входящий видеозвонок" else "Входящий аудиозвонок"
+                callStatus = if (activeGroupCall) "Входящий групповой ${if (activeCallVideo) "видеозвонок" else "аудиозвонок"}" else if (activeCallVideo) "Входящий видеозвонок" else "Входящий аудиозвонок"
                 page = "call"
                 break
             }
@@ -372,7 +405,8 @@ private fun NexChatApp() {
         }
     }
 
-    LaunchedEffect(activeCallId, callAccepted, page) {
+    LaunchedEffect(activeCallId, callAccepted, page, activeGroupCall) {
+        if (activeGroupCall) return@LaunchedEffect
         val active = session
         val callId = activeCallId
         val chatId = activeCallChatId
@@ -475,6 +509,80 @@ private fun NexChatApp() {
         } finally {
             engine.close()
             if (callEngine === engine) callEngine = null
+        }
+    }
+
+    LaunchedEffect(activeCallId, callAccepted, page, activeGroupCall) {
+        if (!activeGroupCall || page != "call" || !callAccepted) return@LaunchedEffect
+        val active = session ?: return@LaunchedEffect
+        val callId = activeCallId ?: return@LaunchedEffect
+        val chatId = activeCallChatId ?: return@LaunchedEffect
+        val engine = GroupCallMeshEngine(
+            context = context,
+            sendSignal = { peerId, type, payload ->
+                scope.launch {
+                    val sent = withContext(Dispatchers.IO) { SupabaseChat.sendCallSignal(active.accessToken, callId, chatId, userId, peerId, type, payload) }
+                    if (!sent.success) callStatus = sent.message
+                }
+            },
+            onPeerState = { peerId, state ->
+                if (peerId.isNotBlank()) groupPeerStates[peerId] = state
+                if (groupPeerStates.values.any { it == "Подключён" } && !callWasConnected) {
+                    callWasConnected = true; callStartedAtMillis = System.currentTimeMillis()
+                    callStatus = "Групповой звонок: есть подключённые участники"
+                } else if (state.startsWith("Ошибка") || state.startsWith("Не удалось")) callStatus = state
+            },
+            onRemoteVideo = { peerId, track ->
+                if (track == null) groupRemoteTracks.remove(peerId) else groupRemoteTracks[peerId] = track
+                remoteVideoTrack = groupRemoteTracks.values.firstOrNull()
+            }
+        )
+        groupCallEngine = engine
+        engine.start(activeCallVideo)
+        engine.setMicrophoneEnabled(callMicrophoneEnabled); engine.setCameraEnabled(callCameraEnabled)
+        val seenSignals = mutableSetOf<String>()
+        try {
+            while (page == "call" && activeCallId == callId && activeGroupCall) {
+                val participantsResult = withContext(Dispatchers.IO) { SupabaseChat.loadGroupCallParticipants(active.accessToken, callId) }
+                if (participantsResult.success) {
+                    val participants = participantsResult.value.orEmpty()
+                    groupCallParticipants = participants
+                    val joined = participants.filter { it.status == "joined" }.map { it.userId }.filter { it != userId }
+                    joined.forEach { peerId ->
+                        engine.addPeer(peerId, userId < peerId)
+                        if (groupPeerStates[peerId] == null) groupPeerStates[peerId] = "Подключаемся…"
+                    }
+                    val activePeers = joined.toSet()
+                    groupPeerStates.keys.toList().filter { it !in activePeers }.forEach { peerId ->
+                        engine.removePeer(peerId); groupPeerStates.remove(peerId); groupRemoteTracks.remove(peerId)
+                    }
+                    if (participants.count { it.status == "joined" } >= 2) {
+                        withContext(Dispatchers.IO) { SupabaseChat.updateGroupCallSession(active.accessToken, callId, "ongoing", 0L) }
+                    }
+                    if (participants.isNotEmpty() && participants.all { it.status in setOf("left", "declined", "missed") }) {
+                        callStatus = "Все участники покинули звонок."
+                        withContext(Dispatchers.IO) { SupabaseChat.updateGroupCallSession(active.accessToken, callId, "completed", 0L) }
+                        delay(900); clearActiveCall(); break
+                    }
+                } else callStatus = participantsResult.message
+                val signals = withContext(Dispatchers.IO) { SupabaseChat.loadCallSignals(active.accessToken, callId) }
+                signals.value.orEmpty().forEach { signal ->
+                    if (signal.id !in seenSignals && signal.toUserId == userId && signal.fromUserId != userId) {
+                        seenSignals.add(signal.id)
+                        when (signal.signalType) {
+                            "offer", "answer", "ice" -> engine.handleSignal(signal.fromUserId, signal.signalType, signal.payload)
+                            "left", "hangup" -> {
+                                engine.removePeer(signal.fromUserId)
+                                groupPeerStates[signal.fromUserId] = "Участник отключился"
+                            }
+                        }
+                    }
+                }
+                delay(1200L)
+            }
+        } finally {
+            engine.close()
+            if (groupCallEngine === engine) groupCallEngine = null
         }
     }
 
@@ -922,16 +1030,18 @@ private fun NexChatApp() {
                             accepted = callAccepted,
                             status = callStatus,
                             remoteVideoTrack = remoteVideoTrack,
-                            eglContext = callEngine?.eglContext,
+                            eglContext = if (activeGroupCall) groupCallEngine?.eglContext else callEngine?.eglContext,
                             microphoneEnabled = callMicrophoneEnabled,
                             cameraEnabled = callCameraEnabled,
                             onToggleMicrophone = {
                                 callMicrophoneEnabled = !callMicrophoneEnabled
                                 callEngine?.setMicrophoneEnabled(callMicrophoneEnabled)
+                                groupCallEngine?.setMicrophoneEnabled(callMicrophoneEnabled)
                             },
                             onToggleCamera = {
                                 callCameraEnabled = !callCameraEnabled
                                 callEngine?.setCameraEnabled(callCameraEnabled)
+                                groupCallEngine?.setCameraEnabled(callCameraEnabled)
                             },
                             onAccept = {
                                 callAccepted = true
@@ -942,18 +1052,23 @@ private fun NexChatApp() {
                                 callStatus = "Подключаемся…"
                                 val active = session
                                 if (active != null) scope.launch(Dispatchers.IO) {
-                                    SupabaseChat.updateCallHistoryStatus(active.accessToken, activeId, "ongoing")
+                                    if (activeGroupCall) SupabaseChat.updateGroupCallParticipant(active.accessToken, activeId, userId, "joined")
+                                    else SupabaseChat.updateCallHistoryStatus(active.accessToken, activeId, "ongoing")
                                 }
                             },
                             onReject = {
                                 val active = session
                                 val chatId = activeCallChatId
                                 val peerId = activeCallPeerId
-                                if (active != null && chatId != null && peerId != null) {
+                                if (active != null && chatId != null) {
                                     scope.launch {
                                         withContext(Dispatchers.IO) {
-                                            SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, "reject")
-                                            SupabaseChat.finishCallHistory(active.accessToken, activeId, "rejected", 0)
+                                            if (activeGroupCall) {
+                                                SupabaseChat.updateGroupCallParticipant(active.accessToken, activeId, userId, "declined")
+                                                if (peerId != null) SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, "decline")
+                                            } else if (peerId != null) {
+                                                SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, "reject")
+                                                SupabaseChat.finishCallHistory(active.accessToken, activeId, "rejected", 0)
                                             callHistory = SupabaseChat.loadCallHistory(active.accessToken, userId).value.orEmpty()
                                             chatCallHistory = SupabaseChat.loadCallHistory(active.accessToken, userId, chatId).value.orEmpty()
                                         }
@@ -967,11 +1082,18 @@ private fun NexChatApp() {
                                 val peerId = activeCallPeerId
                                 val finalStatus = if (callWasConnected) "completed" else "cancelled"
                                 val duration = if (callWasConnected) ((System.currentTimeMillis() - callStartedAtMillis) / 1000L).coerceAtLeast(0) else 0L
-                                if (active != null && chatId != null && peerId != null) {
+                                if (active != null && chatId != null) {
                                     scope.launch {
                                         withContext(Dispatchers.IO) {
-                                            SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, if (callWasConnected) "hangup" else "cancel")
-                                            SupabaseChat.finishCallHistory(active.accessToken, activeId, finalStatus, duration)
+                                            if (activeGroupCall) {
+                                                SupabaseChat.updateGroupCallParticipant(active.accessToken, activeId, userId, "left")
+                                                groupCallParticipants.filter { it.status == "joined" && it.userId != userId }.forEach { participant ->
+                                                    SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, participant.userId, "left")
+                                                }
+                                                if (groupCallParticipants.count { it.status == "joined" } <= 1) SupabaseChat.updateGroupCallSession(active.accessToken, activeId, if (callWasConnected) "completed" else "cancelled", duration)
+                                            } else if (peerId != null) {
+                                                SupabaseChat.sendCallSignal(active.accessToken, activeId, chatId, userId, peerId, if (callWasConnected) "hangup" else "cancel")
+                                                SupabaseChat.finishCallHistory(active.accessToken, activeId, finalStatus, duration)
                                             callHistory = SupabaseChat.loadCallHistory(active.accessToken, userId).value.orEmpty()
                                             chatCallHistory = SupabaseChat.loadCallHistory(active.accessToken, userId, chatId).value.orEmpty()
                                         }
