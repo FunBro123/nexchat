@@ -1290,18 +1290,6 @@ private fun ChatScreen(
     val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) onAttach(uri) }
-    fun launchCircleVideo() {
-        val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
-            putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 15)
-            putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
-            putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 45L * 1024L * 1024L)
-        }
-        if (intent.resolveActivity(context.packageManager) != null) {
-            circleVideoLauncher.launch(intent)
-        } else {
-            recordNotice = "На устройстве не найдено приложение камеры."
-        }
-    }
     var pendingCircleVideo by remember { mutableStateOf(false) }
     val circleVideoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -1322,7 +1310,13 @@ private fun ChatScreen(
         if (permissions[android.Manifest.permission.CAMERA] == true &&
             permissions[android.Manifest.permission.RECORD_AUDIO] == true && pendingCircleVideo
         ) {
-            launchCircleVideo()
+            val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
+                putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 15)
+                putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
+                putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 45L * 1024L * 1024L)
+            }
+            if (intent.resolveActivity(context.packageManager) != null) circleVideoLauncher.launch(intent)
+            else recordNotice = "На устройстве не найдено приложение камеры."
         } else {
             recordNotice = "Разреши доступ к камере и микрофону, чтобы записать видеосообщение."
         }
@@ -1447,8 +1441,19 @@ private fun ChatScreen(
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Panel).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = {
-                    runCatching { requestCircleVideo() }
-                        .onFailure { recordNotice = "Не удалось открыть камеру: ${it.message ?: "неизвестная ошибка"}" }
+                    runCatching {
+                        pendingCircleVideo = true
+                        val required = arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
+                        if (required.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+                            val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE).apply {
+                                putExtra(android.provider.MediaStore.EXTRA_DURATION_LIMIT, 15)
+                                putExtra(android.provider.MediaStore.EXTRA_VIDEO_QUALITY, 1)
+                                putExtra(android.provider.MediaStore.EXTRA_SIZE_LIMIT, 45L * 1024L * 1024L)
+                            }
+                            if (intent.resolveActivity(context.packageManager) != null) circleVideoLauncher.launch(intent)
+                            else recordNotice = "На устройстве не найдено приложение камеры."
+                        } else circleVideoPermission.launch(required)
+                    }.onFailure { recordNotice = "Не удалось открыть камеру: ${it.message ?: "неизвестная ошибка"}" }
                 },
                 enabled = !recording
             ) { Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent) }
