@@ -73,6 +73,10 @@ private fun NexChatApp() {
     var foundUsers by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     var searchNotice by remember { mutableStateOf("") }
     var searchBusy by remember { mutableStateOf(false) }
+    var profileUsername by remember { mutableStateOf("") }
+    var profileDisplayName by remember { mutableStateOf("") }
+    var profileNotice by remember { mutableStateOf("") }
+    var profileBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     suspend fun reloadChats() {
@@ -131,7 +135,24 @@ private fun NexChatApp() {
                     chats = chats,
                     onNewChat = { searchText = ""; foundUsers = emptyList(); searchNotice = ""; page = "users" },
                     onOpenChat = { selectedChat = it; messages = emptyList(); page = "chat" },
-                    onProfile = { page = "profile" }
+                    onProfile = {
+                        page = "profile"
+                        profileNotice = ""
+                        profileBusy = true
+                        scope.launch {
+                            val active = session
+                            if (active != null) {
+                                val result = withContext(Dispatchers.IO) {
+                                    SupabaseChat.getMyProfile(active.accessToken, userId)
+                                }
+                                if (result.success && result.value != null) {
+                                    profileUsername = result.value.username
+                                    profileDisplayName = result.value.displayName
+                                } else profileNotice = result.message
+                            }
+                            profileBusy = false
+                        }
+                    }
                 )
                 "users" -> UserSearchScreen(
                     query = searchText, onQuery = { searchText = it },
@@ -207,19 +228,44 @@ private fun NexChatApp() {
                         )
                     }
                 }
-                "profile" -> SimplePage("Профиль", "Настройки аккаунта NEXCHAT", { page = "home" }) {
-                    InfoCard("Электронная почта", session?.email ?: "Не указана")
-                    InfoCard("Ваш ID", userId)
-                    InfoCard("Приватность", "Контакты не загружаются с телефона. Поиск работает по профилям NEXCHAT.")
-                    TextButton(onClick = {
+                "profile" -> ProfileScreen(
+                    email = session?.email.orEmpty(),
+                    username = profileUsername,
+                    onUsername = { profileUsername = it },
+                    displayName = profileDisplayName,
+                    onDisplayName = { profileDisplayName = it },
+                    notice = profileNotice,
+                    busy = profileBusy,
+                    onSave = {
+                        val active = session
+                        if (active != null) {
+                            profileBusy = true
+                            profileNotice = ""
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    SupabaseChat.updateMyProfile(
+                                        active.accessToken, userId, profileUsername, profileDisplayName
+                                    )
+                                }
+                                if (result.success && result.value != null) {
+                                    profileUsername = result.value.username
+                                    profileDisplayName = result.value.displayName
+                                    profileNotice = "Профиль сохранён."
+                                } else profileNotice = result.message
+                                profileBusy = false
+                            }
+                        }
+                    },
+                    onLogout = {
                         session = null
                         userId = ""
                         chats = emptyList()
                         selectedChat = null
                         page = "login"
                         notice = "Вы вышли из аккаунта."
-                    }) { Text("Выйти из аккаунта", color = Color(0xFFFF9A9A)) }
-                }
+                    },
+                    onBack = { page = "home" }
+                )
             }
         }
     }
@@ -313,6 +359,51 @@ private fun HomeScreen(
         NavigationBar(containerColor = Color(0xFF080F1C)) {
             NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Чаты") })
             NavigationBarItem(selected = false, onClick = onProfile, icon = { Icon(Icons.Default.Person, null) }, label = { Text("Профиль") })
+        }
+    }
+}
+
+@Composable
+private fun ProfileScreen(
+    email: String,
+    username: String,
+    onUsername: (String) -> Unit,
+    displayName: String,
+    onDisplayName: (String) -> Unit,
+    notice: String,
+    busy: Boolean,
+    onSave: () -> Unit,
+    onLogout: () -> Unit,
+    onBack: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            Text("Профиль", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Настрой публичное имя и уникальный ник NEXCHAT.", color = Muted, fontSize = 12.sp)
+        InfoCard("Электронная почта", email)
+        OutlinedTextField(
+            value = displayName, onValueChange = onDisplayName,
+            modifier = Modifier.fillMaxWidth(), label = { Text("Отображаемое имя") },
+            singleLine = true, enabled = !busy
+        )
+        OutlinedTextField(
+            value = username, onValueChange = onUsername,
+            modifier = Modifier.fillMaxWidth(), label = { Text("Уникальный ник") },
+            leadingIcon = { Text("@", color = Cyan) },
+            supportingText = { Text("3–24 символа: латинские буквы, цифры и _") },
+            singleLine = true, enabled = !busy
+        )
+        if (notice.isNotBlank()) {
+            Text(notice, color = if (notice == "Профиль сохранён.") Green else Color(0xFFFFC477), fontSize = 12.sp)
+        }
+        GradientButton(if (busy) "Подожди…" else "Сохранить профиль", !busy, onSave)
+        TextButton(onClick = onLogout, enabled = !busy) {
+            Text("Выйти из аккаунта", color = Color(0xFFFF9A9A))
         }
     }
 }
