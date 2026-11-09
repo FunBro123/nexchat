@@ -376,13 +376,15 @@ object SupabaseChat {
         val array = JSONArray(raw)
         val chats = (0 until array.length()).mapNotNull { index ->
             val chat = array.optJSONObject(index)?.optJSONObject("chats") ?: return@mapNotNull null
+            val chatId = chat.optString("id")
+            if (chatId.isBlank()) return@mapNotNull null
             NexChat(
-                id = chat.optString("id"),
+                id = chatId,
                 title = chat.optString("title").ifBlank { "Личная переписка" },
                 isGroup = chat.optBoolean("is_group"),
                 updatedAt = chat.optString("created_at")
             )
-        }
+        }.distinctBy { it.id }.sortedByDescending { it.updatedAt }
         // Resolve private avatars for direct-chat peers in two batched queries.
         val chatIds = chats.filterNot { it.isGroup }.map { it.id }.distinct()
         if (chatIds.isEmpty()) return ChatApiResult(true, chats)
