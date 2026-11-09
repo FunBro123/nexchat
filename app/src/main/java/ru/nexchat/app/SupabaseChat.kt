@@ -172,8 +172,8 @@ object SupabaseChat {
             if (!cleanUsername.matches(Regex("^[A-Za-z0-9_]{3,24}$"))) {
                 return ChatApiResult(false, message = "Ник: 3–24 символа, только латинские буквы, цифры и _.")
             }
-            if (cleanName.isBlank() || cleanName.length > 40) {
-                return ChatApiResult(false, message = "Имя должно содержать от 1 до 40 символов.")
+            if (cleanName.isBlank() || cleanName.length > 80) {
+                return ChatApiResult(false, message = "Имя должно содержать от 1 до 80 символов.")
             }
             val id = URLEncoder.encode(userId, "UTF-8")
             val body = JSONObject().put("username", cleanUsername).put("display_name", cleanName).put("avatar_path", avatarPath).toString()
@@ -190,7 +190,7 @@ object SupabaseChat {
     fun findUsers(accessToken: String, query: String): ChatApiResult<List<NexSearchUser>> {
         return try {
             val safe = URLEncoder.encode(query.trim(), "UTF-8")
-            val path = "/rest/v1/profiles?select=username,display_name,avatar_path&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=30"
+            val path = "/rest/v1/profiles?select=username,display_name,avatar_path&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=100"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
@@ -463,8 +463,8 @@ object SupabaseChat {
         if (cleanMessage.isEmpty()) {
             return ChatApiResult(false, message = "Нельзя отправить пустое сообщение.")
         }
-        if (cleanMessage.length > 4000) {
-            return ChatApiResult(false, message = "Сообщение слишком длинное. Максимум — 4000 символов.")
+        if (cleanMessage.length > 10000) {
+            return ChatApiResult(false, message = "Сообщение слишком длинное. Максимум — 10000 символов.")
         }
         if (chatId.isBlank() || senderId.isBlank()) {
             return ChatApiResult(false, message = "Не удалось определить чат или отправителя.")
@@ -574,7 +574,7 @@ object SupabaseChat {
     fun createCommunityInvite(accessToken: String, communityId: String): ChatApiResult<String> {
         return try {
             val body = JSONObject().put("p_community_id", communityId)
-                .put("p_valid_hours", 168).put("p_max_uses", 25).toString()
+                .put("p_valid_hours", 8760).put("p_max_uses", 500).toString()
             val (code, raw) = request("POST", "/rest/v1/rpc/create_community_invite", accessToken, body)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val token = raw.trim().removeSurrounding("\"")
