@@ -793,11 +793,32 @@ private fun NexChatApp() {
                             profileNotice = "Загружаю фотографию…"
                             scope.launch {
                                 val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+                                if (mime !in listOf("image/jpeg", "image/png", "image/webp")) {
+                                    profileNotice = "Выбери фото в формате JPG, PNG или WebP."
+                                    profileBusy = false
+                                    return@launch
+                                }
                                 val bytes = withContext(Dispatchers.IO) {
-                                    context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                                    runCatching {
+                                        context.contentResolver.openInputStream(uri)?.use { input ->
+                                            val output = java.io.ByteArrayOutputStream()
+                                            val buffer = ByteArray(8192)
+                                            var total = 0
+                                            while (true) {
+                                                val count = input.read(buffer)
+                                                if (count < 0) break
+                                                total += count
+                                                if (total > 5 * 1024 * 1024) {
+                                                    throw IllegalArgumentException("Фото должно быть не больше 5 МБ.")
+                                                }
+                                                output.write(buffer, 0, count)
+                                            }
+                                            output.toByteArray()
+                                        }
+                                    }.getOrNull()
                                 }
                                 if (bytes == null) {
-                                    profileNotice = "Не удалось прочитать выбранное фото."
+                                    profileNotice = "Не удалось прочитать фото или его размер превышает 5 МБ."
                                 } else {
                                     val uploaded = withContext(Dispatchers.IO) {
                                         SupabaseChat.uploadAvatar(active.accessToken, userId, bytes, mime)
