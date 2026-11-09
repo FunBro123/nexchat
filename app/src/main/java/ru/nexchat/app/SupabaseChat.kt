@@ -154,7 +154,7 @@ object SupabaseChat {
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
                 ?: return ChatApiResult(false, message = "Сервер не подтвердил сохранение профиля.")
-            ChatApiResult(true, NexProfile(item.optString("username"), item.optString("display_name")))
+            ChatApiResult(true, NexProfile(item.optString("username"), item.optString("display_name"), item.optString("avatar_path").takeIf { it.isNotBlank() }))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось сохранить профиль. Проверь интернет.")
         }
