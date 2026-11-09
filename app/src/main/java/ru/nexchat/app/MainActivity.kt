@@ -68,34 +68,43 @@ import org.webrtc.VideoTrack
 private suspend fun compressVideoForChat(context: android.content.Context, sourceUri: Uri): File =
     kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
         val output = File(context.cacheDir, "nexchat_video_${System.currentTimeMillis()}.mp4")
+        // Crop to the square field shown in the circular preview. MP4 has no
+        // transparent circular alpha; the app renders this square through a circle.
+        val retriever = android.media.MediaMetadataRetriever()
+        val dimensions = runCatching {
+            retriever.setDataSource(context, sourceUri)
+            val w = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toFloatOrNull() ?: 1f
+            val h = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toFloatOrNull() ?: 1f
+            val rotation = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0
+            if (rotation == 90 || rotation == 270) h to w else w to h
+        }.getOrDefault(1f to 1f)
+        runCatching { retriever.release() }
+        val (w, h) = dimensions
+        val aspect = (w / h).coerceAtLeast(0.01f)
+        val crop = if (aspect > 1.001f) {
+            val half = (1f / aspect).coerceIn(0.01f, 1f)
+            androidx.media3.effect.Crop(-half, half, -1f, 1f)
+        } else if (aspect < 0.999f) {
+            val half = aspect.coerceIn(0.01f, 1f)
+            androidx.media3.effect.Crop(-1f, 1f, -half, half)
+        } else null
+        val videoEffects = buildList<androidx.media3.effect.VideoEffect> {
+            if (crop != null) add(crop)
+            add(androidx.media3.effect.Presentation.createForHeight(480))
+        }
         val item = androidx.media3.transformer.EditedMediaItem.Builder(
             androidx.media3.common.MediaItem.fromUri(sourceUri)
-        ).setEffects(
-            androidx.media3.transformer.Effects(
-                emptyList(),
-                listOf(androidx.media3.effect.Presentation.createForHeight(480))
-            )
-        ).build()
+        ).setEffects(androidx.media3.transformer.Effects(emptyList(), videoEffects)).build()
         val transformer = androidx.media3.transformer.Transformer.Builder(context)
             .setVideoMimeType(androidx.media3.common.MimeTypes.VIDEO_H264)
             .setAudioMimeType(androidx.media3.common.MimeTypes.AUDIO_AAC)
             .addListener(object : androidx.media3.transformer.Transformer.Listener {
-                override fun onCompleted(
-                    composition: androidx.media3.transformer.Composition,
-                    exportResult: androidx.media3.transformer.ExportResult
-                ) {
-                    if (continuation.isActive) continuation.resumeWith(Result.success(output))
-                    else output.delete()
+                override fun onCompleted(composition: androidx.media3.transformer.Composition, exportResult: androidx.media3.transformer.ExportResult) {
+                    if (continuation.isActive) continuation.resumeWith(Result.success(output)) else output.delete()
                 }
-                override fun onError(
-                    composition: androidx.media3.transformer.Composition,
-                    exportResult: androidx.media3.transformer.ExportResult,
-                    exportException: androidx.media3.transformer.ExportException
-                ) {
+                override fun onError(composition: androidx.media3.transformer.Composition, exportResult: androidx.media3.transformer.ExportResult, exportException: androidx.media3.transformer.ExportException) {
                     output.delete()
-                    if (continuation.isActive) continuation.resumeWith(
-                        Result.failure(java.io.IOException("Не удалось оптимизировать видео: ${exportException.message}", exportException))
-                    )
+                    if (continuation.isActive) continuation.resumeWith(Result.failure(java.io.IOException("Не удалось оптимизировать видео: ${exportException.message}", exportException)))
                 }
             }).build()
         continuation.invokeOnCancellation { runCatching { transformer.cancel() }; output.delete() }
@@ -1280,6 +1289,9 @@ private fun VideoMessageRecorder(
     var locked by remember { mutableStateOf(false) }
     var recordingObject by remember { mutableStateOf<androidx.camera.video.Recording?>(null) }
     var videoCapture by remember { mutableStateOf<androidx.camera.video.VideoCapture<androidx.camera.video.Recorder>?>(null) }
+    var cameraControl by remember { mutableStateOf<androidx.camera.core.CameraControl?>(null) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
+    var maxZoomRatio by remember { mutableFloatStateOf(1f) }
     val previewView = remember {
         androidx.camera.view.PreviewView(context).apply {
             scaleType = androidx.camera.view.PreviewView.ScaleType.FILL_CENTER
@@ -1304,11 +1316,17 @@ private fun VideoMessageRecorder(
             val capture = androidx.camera.video.VideoCapture.withOutput(recorder)
             val selector = if (frontCamera) androidx.camera.core.CameraSelector.DEFAULT_FRONT_CAMERA
                 else androidx.camera.core.CameraSelector.DEFAULT_BACK_CAMERA
-            cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
+            val camera = cameraProvider.bindToLifecycle(lifecycleOwner, selector, preview, capture)
             videoCapture = capture
+            cameraControl = camera.cameraControl
+            maxZoomRatio = camera.cameraInfo.zoomState.value?.maxZoomRatio ?: 1f
+            zoomRatio = 1f
             cameraError = ""
         }.onFailure {
             videoCapture = null
+            cameraControl = null
+            maxZoomRatio = 1f
+            zoomRatio = 1f
             cameraError = "Не удалось открыть камеру: ${it.message ?: "проверь разрешения"}"
         }
     }
@@ -1407,6 +1425,22 @@ private fun VideoMessageRecorder(
                 if (cameraError.isNotBlank()) {
                     Text(cameraError, color = Color(0xFFFFAAAA), fontSize = 11.sp,
                         modifier = Modifier.padding(top = 8.dp))
+                }
+                if (maxZoomRatio > 1.05f) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("1×", color = Color.White, fontSize = 11.sp)
+                        Slider(
+                            value = zoomRatio.coerceIn(1f, maxZoomRatio),
+                            onValueChange = { value ->
+                                zoomRatio = value
+                                runCatching { cameraControl?.setZoomRatio(value) }
+                            },
+                            valueRange = 1f..maxZoomRatio,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(String.format(Locale.US, "%.1f×", zoomRatio), color = Color.White, fontSize = 11.sp)
+                    }
                 }
                 Spacer(Modifier.height(18.dp))
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
