@@ -308,7 +308,7 @@ private fun NexChatApp() {
                             draft = draft, onDraft = { draft = it },
                             onAttach = { uri ->
                                 val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
-                                val fileName = uri.lastPathSegment?.substringAfterLast('/').substringAfterLast(':')?.take(100) ?: "attachment"
+                                val fileName = uri.lastPathSegment?.substringAfterLast('/')?.substringAfterLast(':')?.take(100) ?: "attachment"
                                 scope.launch {
                                     notice = "Загружаю вложение…"
                                     val bytes = withContext(Dispatchers.IO) {
