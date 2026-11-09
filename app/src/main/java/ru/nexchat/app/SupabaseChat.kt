@@ -7,6 +7,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 data class NexUser(val id: String, val email: String)
+data class NexProfile(val username: String, val displayName: String)
 data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String)
 data class NexMessage(
     val id: String,
@@ -68,6 +69,41 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось получить профиль. Проверь интернет.")
         }
     }
+    fun getMyProfile(accessToken: String, userId: String): ChatApiResult<NexProfile> {
+        return try {
+            val id = URLEncoder.encode(userId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/profiles?select=username,display_name&id=eq.$id&limit=1", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val item = JSONArray(raw).optJSONObject(0)
+                ?: return ChatApiResult(false, message = "Профиль ещё не создан.")
+            ChatApiResult(true, NexProfile(item.optString("username"), item.optString("display_name")))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить профиль.")
+        }
+    }
+
+    fun updateMyProfile(accessToken: String, userId: String, username: String, displayName: String): ChatApiResult<NexProfile> {
+        return try {
+            val cleanUsername = username.trim()
+            val cleanName = displayName.trim()
+            if (!cleanUsername.matches(Regex("^[A-Za-z0-9_]{3,24}$"))) {
+                return ChatApiResult(false, message = "Ник: 3–24 символа, только латинские буквы, цифры и _.")
+            }
+            if (cleanName.isBlank() || cleanName.length > 40) {
+                return ChatApiResult(false, message = "Имя должно содержать от 1 до 40 символов.")
+            }
+            val id = URLEncoder.encode(userId, "UTF-8")
+            val body = JSONObject().put("username", cleanUsername).put("display_name", cleanName).toString()
+            val (code, raw) = request("PATCH", "/rest/v1/profiles?id=eq.$id", accessToken, body, "return=representation")
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val item = JSONArray(raw).optJSONObject(0)
+                ?: return ChatApiResult(false, message = "Сервер не подтвердил сохранение профиля.")
+            ChatApiResult(true, NexProfile(item.optString("username"), item.optString("display_name")))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось сохранить профиль. Проверь интернет.")
+        }
+    }
+
     fun findUsers(accessToken: String, query: String): ChatApiResult<List<Pair<String, String>>> {
         return try {
         val safe = URLEncoder.encode(query.trim(), "UTF-8")
