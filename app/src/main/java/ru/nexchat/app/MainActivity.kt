@@ -72,9 +72,10 @@ private fun NexChatApp() {
     var page by remember { mutableStateOf("login") }
     var tab by remember { mutableStateOf("Все") }
     var selectedChat by remember { mutableStateOf<ChatItem?>(null) }
-    var phone by remember { mutableStateOf("") }
-    var otp by remember { mutableStateOf("") }
-    var otpSent by remember { mutableStateOf(false) }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var isRegister by remember { mutableStateOf(false) }
+    var signedInEmail by remember { mutableStateOf("") }
     var authBusy by remember { mutableStateOf(false) }
     var authMessage by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -91,41 +92,31 @@ private fun NexChatApp() {
                 Brush.verticalGradient(listOf(Color(0xFF075A78).copy(alpha = .52f), Bg.copy(alpha = 0f)))
             ))
             when (page) {
-                "login" -> PhoneLogin(
-                    phone = phone,
-                    onPhoneChange = { phone = it },
-                    code = otp,
-                    onCodeChange = { otp = it },
-                    codeSent = otpSent,
-                    busy = authBusy,
-                    message = authMessage,
-                    onSendCode = {
-                        val normalized = phone.filter { it.isDigit() || it == '+' }
-                        if (!normalized.startsWith("+") || normalized.count { it.isDigit() } !in 8..15) {
-                            authMessage = "Введи номер в международном формате, например +49123456789."
+                "login" -> EmailLogin(
+                    email = email, onEmailChange = { email = it },
+                    password = password, onPasswordChange = { password = it },
+                    isRegister = isRegister, onModeChange = { isRegister = it },
+                    busy = authBusy, message = authMessage,
+                    onSubmit = {
+                        val cleanEmail = email.trim()
+                        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                            authMessage = "Введи корректный адрес электронной почты."
+                        } else if (password.length < 8) {
+                            authMessage = "Пароль должен содержать минимум 8 символов."
                         } else {
                             authBusy = true
                             authMessage = ""
                             scope.launch {
-                                val result = withContext(Dispatchers.IO) { SupabaseAuth.requestSmsCode(normalized) }
+                                val result = withContext(Dispatchers.IO) {
+                                    if (isRegister) SupabaseAuth.signUp(cleanEmail, password)
+                                    else SupabaseAuth.signIn(cleanEmail, password)
+                                }
                                 authBusy = false
                                 authMessage = result.message
-                                if (result.success) otpSent = true
-                            }
-                        }
-                    },
-                    onVerifyCode = {
-                        val normalized = phone.filter { it.isDigit() || it == '+' }
-                        if (otp.length != 6 || !otp.all { it.isDigit() }) {
-                            authMessage = "Введи шестизначный код из SMS."
-                        } else {
-                            authBusy = true
-                            authMessage = ""
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) { SupabaseAuth.verifySmsCode(normalized, otp) }
-                                authBusy = false
-                                authMessage = result.message
-                                if (result.success) page = "home"
+                                if (result.success && result.session != null) {
+                                    signedInEmail = result.session.email.ifBlank { cleanEmail }
+                                    page = "home"
+                                }
                             }
                         }
                     }
@@ -150,26 +141,26 @@ private fun NexChatApp() {
                     },
                     onBack = { page = "home" }
                 )
-                "profile" -> SimplePage("Профиль", "Аккаунт будет связан с номером телефона после настройки SMS-сервера.", onBack = { page = "home" }) {
-                    InfoCard("Безопасность", "Не публикуйте коды подтверждения и личные данные.")
-                    InfoCard("Ваш номер", if (phone.isBlank()) "Не указан" else phone)
+                "profile" -> SimplePage("Профиль", "Аккаунт NEXCHAT", onBack = { page = "home" }) {
+                    InfoCard("Электронная почта", signedInEmail.ifBlank { "Не указана" })
+                    InfoCard("Безопасность", "Не публикуй пароль и коды подтверждения.")
                     InfoCard("Статус", "Режим предварительного просмотра")
                 }
                 "calls" -> SimplePage("Звонки", "Здесь появятся аудио- и видеозвонки после подключения серверной инфраструктуры.", onBack = { page = "home" }) {
                     InfoCard("Звонки", "Функция пока не подключена")
                 }
-                else -> PhoneLogin(phone, { phone = it }, otp, { otp = it }, otpSent, authBusy, authMessage, {}, {})
+                else -> EmailLogin(email, { email = it }, password, { password = it }, isRegister, { isRegister = it }, authBusy, authMessage, {})
             }
         }
     }
 }
 
 @Composable
-private fun PhoneLogin(
-    phone: String, onPhoneChange: (String) -> Unit,
-    code: String, onCodeChange: (String) -> Unit,
-    codeSent: Boolean, busy: Boolean, message: String,
-    onSendCode: () -> Unit, onVerifyCode: () -> Unit
+private fun EmailLogin(
+    email: String, onEmailChange: (String) -> Unit,
+    password: String, onPasswordChange: (String) -> Unit,
+    isRegister: Boolean, onModeChange: (Boolean) -> Unit,
+    busy: Boolean, message: String, onSubmit: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 26.dp),
@@ -183,41 +174,37 @@ private fun PhoneLogin(
         Text("NEXCHAT", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 3.sp)
         Text("ТВОИ ЛЮДИ. ТВОЁ ОБЩЕНИЕ.", color = Muted, fontSize = 10.sp, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(42.dp))
-        Text(if (codeSent) "Подтверждение номера" else "Вход по номеру", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
-        Text(if (codeSent) "Введи шестизначный код из SMS" else "Укажи номер в международном формате",
-            color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp, bottom = 22.dp))
+        Text(if (isRegister) "Создать аккаунт" else "С возвращением", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
+        Text("Бесплатный вход по электронной почте", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp, bottom = 22.dp))
         OutlinedTextField(
-            value = phone, onValueChange = onPhoneChange, modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("+49 123 456 789", color = Muted) },
-            leadingIcon = { Text("☎", color = Cyan, modifier = Modifier.padding(start = 12.dp)) },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-            singleLine = true, enabled = !codeSent && !busy,
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF29364C),
-                focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Cyan),
+            value = email, onValueChange = onEmailChange, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Электронная почта", color = Muted) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+            singleLine = true, enabled = !busy,
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF29364C), focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Cyan),
             shape = RoundedCornerShape(18.dp)
         )
-        if (codeSent) {
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = code, onValueChange = { onCodeChange(it.filter(Char::isDigit).take(6)) },
-                modifier = Modifier.fillMaxWidth(), placeholder = { Text("123456", color = Muted) },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                singleLine = true, enabled = !busy,
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF29364C),
-                    focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Cyan),
-                shape = RoundedCornerShape(18.dp)
-            )
-        }
+        Spacer(Modifier.height(12.dp))
+        OutlinedTextField(
+            value = password, onValueChange = onPasswordChange, modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("Пароль (минимум 8 символов)", color = Muted) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            singleLine = true, enabled = !busy,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Color(0xFF29364C), focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Cyan),
+            shape = RoundedCornerShape(18.dp)
+        )
         if (message.isNotBlank()) {
-            Text(message, color = if (message.contains("подтверждён")) Green else Color(0xFFFFC477),
+            Text(message, color = if (message.contains("выполнен") || message.contains("создан")) Green else Color(0xFFFFC477),
                 fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         }
         Spacer(Modifier.height(22.dp))
-        GradientButton(if (busy) "Подожди…" else if (codeSent) "Подтвердить код" else "Получить SMS-код",
-            onClick = if (busy) ({}) else if (codeSent) onVerifyCode else onSendCode)
-        Text(if (codeSent) "Если SMS не пришло, проверь номер и настройки SMS-провайдера."
-            else "SMS отправляется через Supabase Auth. Могут действовать ограничения.",
-            color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 14.dp))
+        GradientButton(if (busy) "Подожди…" else if (isRegister) "Зарегистрироваться" else "Войти",
+            onClick = if (busy) ({}) else onSubmit)
+        TextButton(onClick = { onModeChange(!isRegister) }, enabled = !busy) {
+            Text(if (isRegister) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться", color = Cyan)
+        }
+        Text("При регистрации подтверди адрес по письму от Supabase.", color = Muted, fontSize = 10.sp)
     }
 }
 
