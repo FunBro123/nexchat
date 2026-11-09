@@ -79,7 +79,7 @@ class GroupCallMeshEngine(
             ?: throw IllegalStateException("Не удалось открыть камеру")
         texture = SurfaceTextureHelper.create("NexChatGroupCamera", egl.eglBaseContext)
         videoSource = factory!!.createVideoSource(false)
-        camera!!.initialize(texture, appContext, videoSource!!.capturerObserver)
+        camera!!.initialize(texture!!, appContext, videoSource!!.capturerObserver)
         camera!!.startCapture(640, 480, 20)
         videoTrack = factory!!.createVideoTrack("nexchat-group-video", videoSource)
     }
