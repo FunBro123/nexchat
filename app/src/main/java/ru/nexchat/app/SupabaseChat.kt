@@ -191,6 +191,32 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось создать переписку.")
         }
     }
+    fun createGroupChat(accessToken: String, title: String, usernames: List<String>): ChatApiResult<String> {
+        return try {
+            val names = JSONArray()
+            usernames.map { it.trim().removePrefix("@") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }.forEach { names.put(it) }
+            val body = JSONObject().put("p_title", title.trim()).put("p_usernames", names).toString()
+            val (code, raw) = request("POST", "/rest/v1/rpc/create_group_chat", accessToken, body)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val id = raw.trim().trim('"')
+            if (id.isBlank()) ChatApiResult(false, message = "Сервер не вернул идентификатор группы.")
+            else ChatApiResult(true, id)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось создать группу.")
+        }
+    }
+
+    fun addGroupMember(accessToken: String, chatId: String, username: String): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("p_chat_id", chatId).put("p_username", username.trim().removePrefix("@")).toString()
+            val (code, raw) = request("POST", "/rest/v1/rpc/add_group_member", accessToken, body)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось добавить участника.")
+        }
+    }
+
     fun listChats(accessToken: String, userId: String): ChatApiResult<List<NexChat>> {
         return try {
         val uid = URLEncoder.encode(userId, "UTF-8")
