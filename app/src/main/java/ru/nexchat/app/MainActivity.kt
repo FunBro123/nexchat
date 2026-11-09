@@ -266,7 +266,7 @@ private fun NexChatApp() {
                             val finalStatus = when (signal.signalType) {
                                 "reject" -> "rejected"
                                 "busy" -> "missed"
-                                "cancel" -> "cancelled"
+                                "cancel" -> if (callWasConnected) "completed" else "missed"
                                 else -> if (callWasConnected) "completed" else "missed"
                             }
                             val duration = if (callWasConnected) ((System.currentTimeMillis() - callStartedAtMillis) / 1000L).coerceAtLeast(0) else 0L
