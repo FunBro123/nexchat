@@ -154,7 +154,11 @@ private fun NexChatApp() {
                                     profileUsername = result.value.username
                                     profileDisplayName = result.value.displayName
                                     profileAvatarPath = result.value.avatarPath
-                                    profileAvatarUrl = result.value.avatarPath?.let { BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/public/avatars/" + it }
+                                    profileAvatarUrl = result.value.avatarPath?.let { path ->
+                                        withContext(Dispatchers.IO) {
+                                            SupabaseChat.createAvatarSignedUrl(active.accessToken, path)
+                                        }.value
+                                    }
                                 } else profileNotice = result.message
                             }
                             profileBusy = false
@@ -266,8 +270,11 @@ private fun NexChatApp() {
                                             SupabaseChat.updateMyProfile(active.accessToken, userId, profileUsername, profileDisplayName, uploaded.value)
                                         }
                                         if (saved.success) {
-                                            profileAvatarUrl = BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/public/avatars/" + uploaded.value + "?v=" + System.currentTimeMillis()
-                                            profileNotice = "Фото профиля обновлено."
+                                            val signed = withContext(Dispatchers.IO) {
+                                                SupabaseChat.createAvatarSignedUrl(active.accessToken, uploaded.value)
+                                            }
+                                            profileAvatarUrl = signed.value
+                                            profileNotice = if (signed.success) "Фото профиля обновлено." else signed.message
                                         } else profileNotice = saved.message
                                     } else profileNotice = uploaded.message
                                 }
@@ -290,7 +297,11 @@ private fun NexChatApp() {
                                     profileUsername = result.value.username
                                     profileDisplayName = result.value.displayName
                                     profileAvatarPath = result.value.avatarPath
-                                    profileAvatarUrl = result.value.avatarPath?.let { BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/public/avatars/" + it }
+                                    profileAvatarUrl = result.value.avatarPath?.let { path ->
+                                        withContext(Dispatchers.IO) {
+                                            SupabaseChat.createAvatarSignedUrl(active.accessToken, path)
+                                        }.value
+                                    }
                                     profileNotice = "Профиль сохранён."
                                 } else profileNotice = result.message
                                 profileBusy = false
