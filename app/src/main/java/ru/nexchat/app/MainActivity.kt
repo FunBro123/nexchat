@@ -55,8 +55,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.awaitPointerEvent
-import androidx.compose.ui.input.pointer.consume
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
@@ -1452,7 +1450,7 @@ private fun VideoMessageRecorder(
                     }
                     Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
                         if (recording && locked) {
-                            IconButton(onClick = stopRecording) {
+                            IconButton(onClick = { stopRecording() }) {
                                 Icon(Icons.Default.Stop, "Завершить", tint = Color.White,
                                     modifier = Modifier.size(36.dp))
                             }
