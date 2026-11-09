@@ -370,7 +370,7 @@ object SupabaseChat {
     fun listChats(accessToken: String, userId: String): ChatApiResult<List<NexChat>> {
         return try {
         val uid = URLEncoder.encode(userId, "UTF-8")
-        val path = "/rest/v1/chat_members?select=chat_id,chats(id,title,is_group,created_at)&user_id=eq.$uid"
+        val path = "/rest/v1/chat_members?select=chat_id,chats(id,title,is_group,created_at,last_message_at)&user_id=eq.$uid&order=chats(last_message_at).desc.nullslast,chats(created_at).desc"
         val (code, raw) = request("GET", path, accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val array = JSONArray(raw)
@@ -382,7 +382,7 @@ object SupabaseChat {
                 id = chatId,
                 title = chat.optString("title").ifBlank { "Личная переписка" },
                 isGroup = chat.optBoolean("is_group"),
-                updatedAt = chat.optString("created_at")
+                updatedAt = chat.optString("last_message_at").ifBlank { chat.optString("created_at") }
             )
         }.distinctBy { it.id }.sortedByDescending { it.updatedAt }
         // Resolve private avatars for direct-chat peers in two batched queries.
