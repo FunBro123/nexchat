@@ -14,6 +14,10 @@ data class NexSearchUser(val username: String, val displayName: String, val avat
 data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
+data class NexGroupCallParticipant(
+    val callId: String, val userId: String, val status: String,
+    val invitedAt: String, val joinedAt: String?, val leftAt: String?
+)
 data class NexCallHistory(
     val callId: String, val chatId: String, val callerId: String, val calleeId: String,
     val mediaType: String, val status: String, val startedAt: String,
@@ -880,6 +884,110 @@ object SupabaseChat {
             else ChatApiResult(true, peer)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось определить собеседника.")
+        }
+    }
+
+    fun createGroupCall(
+        accessToken: String, callId: String, chatId: String, callerId: String,
+        mediaType: String, participantIds: List<String>
+    ): ChatApiResult<Boolean> {
+        return try {
+            require(mediaType == "audio" || mediaType == "video")
+            val sessionBody = JSONObject()
+                .put("call_id", callId).put("chat_id", chatId)
+                .put("caller_id", callerId).put("media_type", mediaType)
+                .put("status", "ringing").toString()
+            val (sessionCode, sessionRaw) = request(
+                "POST", "/rest/v1/group_call_sessions", accessToken,
+                sessionBody, "return=minimal"
+            )
+            if (sessionCode !in 200..299) return ChatApiResult(false, message = errorMessage(sessionCode, sessionRaw))
+
+            val uniqueIds = (participantIds + callerId).filter { it.isNotBlank() }.distinct()
+            val rows = JSONArray()
+            uniqueIds.forEach { id ->
+                rows.put(JSONObject().put("call_id", callId).put("user_id", id)
+                    .put("status", if (id == callerId) "joined" else "invited")
+                    .apply { if (id == callerId) put("joined_at", Instant.now().toString()) })
+            }
+            val (participantCode, participantRaw) = request(
+                "POST", "/rest/v1/group_call_participants", accessToken,
+                rows.toString(), "resolution=merge-duplicates,return=minimal"
+            )
+            if (participantCode !in 200..299) {
+                updateGroupCallSession(accessToken, callId, "failed", 0L)
+                return ChatApiResult(false, message = errorMessage(participantCode, participantRaw))
+            }
+            ChatApiResult(true, true)
+        } catch (e: Exception) {
+            ChatApiResult(false, message = e.message ?: "Не удалось создать групповой звонок.")
+        }
+    }
+
+    fun loadGroupCallParticipants(accessToken: String, callId: String): ChatApiResult<List<NexGroupCallParticipant>> {
+        return try {
+            val id = URLEncoder.encode(callId, "UTF-8")
+            val path = "/rest/v1/group_call_participants?select=call_id,user_id,status,invited_at,joined_at,left_at&call_id=eq.$id&order=invited_at.asc"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val items = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexGroupCallParticipant(
+                    item.optString("call_id"), item.optString("user_id"),
+                    item.optString("status"), item.optString("invited_at"),
+                    item.optString("joined_at").takeIf { it.isNotBlank() && it != "null" },
+                    item.optString("left_at").takeIf { it.isNotBlank() && it != "null" }
+                )
+            }
+            ChatApiResult(true, items)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить участников группового звонка.")
+        }
+    }
+
+    fun updateGroupCallParticipant(
+        accessToken: String, callId: String, userId: String, status: String
+    ): ChatApiResult<Boolean> {
+        return try {
+            require(status in setOf("joined", "declined", "left", "missed"))
+            val id = URLEncoder.encode(callId, "UTF-8")
+            val user = URLEncoder.encode(userId, "UTF-8")
+            val body = JSONObject().put("status", status)
+                .put("joined_at", if (status == "joined") Instant.now().toString() else JSONObject.NULL)
+                .put("left_at", if (status in setOf("left", "declined", "missed")) Instant.now().toString() else JSONObject.NULL)
+                .toString()
+            val (code, raw) = request(
+                "PATCH", "/rest/v1/group_call_participants?call_id=eq.$id&user_id=eq.$user",
+                accessToken, body
+            )
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось обновить статус участника.")
+        }
+    }
+
+    fun updateGroupCallSession(
+        accessToken: String, callId: String, status: String, durationSeconds: Long
+    ): ChatApiResult<Boolean> {
+        return try {
+            require(status in setOf("ongoing", "completed", "cancelled", "failed"))
+            val id = URLEncoder.encode(callId, "UTF-8")
+            val body = JSONObject().put("status", status)
+                .put("duration_seconds", durationSeconds.coerceAtLeast(0))
+                .apply {
+                    if (status in setOf("completed", "cancelled", "failed")) {
+                        put("ended_at", Instant.now().toString())
+                    }
+                }.toString()
+            val (code, raw) = request(
+                "PATCH", "/rest/v1/group_call_sessions?call_id=eq.$id", accessToken, body
+            )
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось обновить состояние группового звонка.")
         }
     }
 
