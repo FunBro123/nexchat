@@ -450,6 +450,28 @@ object SupabaseChat {
         }
     }
 
+    fun loadIncomingCallOffers(accessToken: String, userId: String): ChatApiResult<List<NexCallSignal>> {
+        return try {
+            val user = URLEncoder.encode(userId, "UTF-8")
+            val path = "/rest/v1/call_signals?select=id,call_id,chat_id,from_user_id,to_user_id,signal_type,payload,created_at&to_user_id=eq.$user&signal_type=eq.offer&order=created_at.desc&limit=5"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val signals = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexCallSignal(
+                    item.optString("id"), item.optString("call_id"), item.optString("chat_id"),
+                    item.optString("from_user_id"), item.optString("to_user_id"),
+                    item.optString("signal_type"), item.optJSONObject("payload") ?: JSONObject(),
+                    item.optString("created_at")
+                )
+            }
+            ChatApiResult(true, signals)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось проверить входящие звонки.")
+        }
+    }
+
     fun loadCallSignals(accessToken: String, callId: String): ChatApiResult<List<NexCallSignal>> {
         return try {
             val id = URLEncoder.encode(callId, "UTF-8")
