@@ -205,6 +205,7 @@ private fun NexChatApp() {
     var activeGroupCall by remember { mutableStateOf(false) }
     var groupCallParticipants by remember { mutableStateOf(emptyList<NexGroupCallParticipant>()) }
     val groupPeerStates = remember { mutableStateMapOf<String, String>() }
+    val groupMemberNames = remember { mutableStateMapOf<String, String>() }
     val groupRemoteTracks = remember { mutableStateMapOf<String, VideoTrack>() }
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var callMicrophoneEnabled by remember { mutableStateOf(true) }
@@ -280,7 +281,7 @@ private fun NexChatApp() {
                 }
                 activeCallId = newCallId; activeCallChatId = chat.id; activeCallPeerId = null
                 activeCallTitle = chat.title; activeCallVideo = video; activeGroupCall = true
-                groupCallParticipants = emptyList(); groupPeerStates.clear(); groupRemoteTracks.clear()
+                groupCallParticipants = emptyList(); groupPeerStates.clear(); groupMemberNames.clear(); groupRemoteTracks.clear()
                 incomingCall = false; callAccepted = true; incomingOffer = null
                 callWasConnected = false; callStartedAtMillis = 0L
                 callMicrophoneEnabled = true; callCameraEnabled = true
@@ -330,7 +331,7 @@ private fun NexChatApp() {
         groupCallEngine = null
         activeGroupCall = false
         groupCallParticipants = emptyList()
-        groupPeerStates.clear(); groupRemoteTracks.clear()
+        groupPeerStates.clear(); groupMemberNames.clear(); groupRemoteTracks.clear()
         remoteVideoTrack = null
         activeCallId = null
         activeCallChatId = null
@@ -535,6 +536,10 @@ private fun NexChatApp() {
         val active = session ?: return@LaunchedEffect
         val callId = activeCallId ?: return@LaunchedEffect
         val chatId = activeCallChatId ?: return@LaunchedEffect
+        val memberNamesResult = withContext(Dispatchers.IO) { SupabaseChat.listGroupMembers(active.accessToken, chatId) }
+        if (memberNamesResult.success) memberNamesResult.value.orEmpty().forEach { member ->
+            groupMemberNames[member.userId] = member.displayName.ifBlank { member.username }
+        }
         val engine = GroupCallMeshEngine(
             context = context,
             sendSignal = { peerId, type, payload ->
@@ -1047,6 +1052,10 @@ private fun NexChatApp() {
                             incoming = incomingCall && !callAccepted,
                             accepted = callAccepted,
                             status = callStatus,
+                             groupCall = activeGroupCall,
+                             groupParticipants = groupCallParticipants,
+                             groupPeerStates = groupPeerStates.toMap(),
+                             groupMemberNames = groupMemberNames.toMap(),
                             remoteVideoTrack = remoteVideoTrack,
                             eglContext = if (activeGroupCall) groupCallEngine?.eglContext else callEngine?.eglContext,
                             microphoneEnabled = callMicrophoneEnabled,
@@ -2116,6 +2125,10 @@ private fun callDuration(seconds: Long): String {
 private fun CallScreen(
     title: String,
     video: Boolean,
+    groupCall: Boolean,
+    groupParticipants: List<NexGroupCallParticipant>,
+    groupPeerStates: Map<String, String>,
+    groupMemberNames: Map<String, String>,
     incoming: Boolean,
     accepted: Boolean,
     status: String,
@@ -2142,7 +2155,39 @@ private fun CallScreen(
                 color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
             )
         }
-        if (video && accepted) {
+        if (groupCall && accepted) {
+            Column(Modifier.fillMaxWidth().weight(1f).padding(vertical = 18.dp)) {
+                Text("Участники звонка", color = Cyan, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(groupParticipants, key = { it.userId }) { participant ->
+                        val isSelf = participant.userId == groupParticipants.firstOrNull { it.status == "joined" }?.userId
+                        val state = if (isSelf) "Вы в звонке" else groupPeerStates[participant.userId] ?: when (participant.status) {
+                            "invited" -> "Ожидает ответа"
+                            "joined" -> "Подключается…"
+                            "declined" -> "Отклонил приглашение"
+                            "missed" -> "Не ответил"
+                            "left" -> "Покинул звонок"
+                            else -> participant.status
+                        }
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Cyan))), contentAlignment = Alignment.Center) {
+                                Text((groupMemberNames[participant.userId] ?: participant.userId).take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
+                            }
+                            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                                Text(if (isSelf) "Вы" else groupMemberNames[participant.userId] ?: "Участник ${participant.userId.take(6)}", color = Color.White, fontWeight = FontWeight.Medium)
+                                Text(state, color = Muted, fontSize = 11.sp)
+                            }
+                            Icon(Icons.Default.Circle, null, tint = if (state == "Подключён" || state == "Вы в звонке") Green else Muted, modifier = Modifier.size(9.dp))
+                        }
+                    }
+                }
+                if (video && remoteVideoTrack != null && eglContext != null) {
+                    Box(Modifier.fillMaxWidth().height(150.dp).clip(RoundedCornerShape(18.dp)).background(Panel)) {
+                        RemoteVideoSurface(remoteVideoTrack, eglContext, Modifier.fillMaxSize())
+                    }
+                }
+            }
+        } else if (video && accepted) {
             Box(
                 Modifier.fillMaxWidth().weight(1f).padding(vertical = 22.dp)
                     .clip(RoundedCornerShape(24.dp)).background(Panel),
