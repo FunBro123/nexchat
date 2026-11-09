@@ -1290,14 +1290,38 @@ private fun ChatScreen(
     val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri -> if (uri != null) onAttach(uri) }
+    var pendingCircleVideo by remember { mutableStateOf(false) }
     val circleVideoLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) { result ->
         val videoUri = result.data?.data
         if (result.resultCode == android.app.Activity.RESULT_OK && videoUri != null) {
+            recordNotice = "Подготавливаю видеосообщение…"
             onAttach(videoUri)
         } else if (result.resultCode == android.app.Activity.RESULT_OK) {
-            recordNotice = "Камера не вернула видео. Попробуй выбрать ролик через вложения."
+            recordNotice = "Камера завершила запись, но не вернула видео. Попробуй ещё раз."
+        } else {
+            recordNotice = "Запись видео отменена."
+        }
+    }
+    val circleVideoPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissions ->
+        if (permissions[android.Manifest.permission.CAMERA] == true &&
+            permissions[android.Manifest.permission.RECORD_AUDIO] == true && pendingCircleVideo
+        ) {
+            launchCircleVideo()
+        } else {
+            recordNotice = "Разреши доступ к камере и микрофону, чтобы записать видеосообщение."
+        }
+    }
+    fun requestCircleVideo() {
+        pendingCircleVideo = true
+        val required = arrayOf(android.Manifest.permission.CAMERA, android.Manifest.permission.RECORD_AUDIO)
+        if (required.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
+            launchCircleVideo()
+        } else {
+            circleVideoPermission.launch(required)
         }
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
@@ -1411,12 +1435,11 @@ private fun ChatScreen(
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Panel).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(
                 onClick = {
-                    val intent = Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE)
-                    if (intent.resolveActivity(context.packageManager) != null) circleVideoLauncher.launch(intent)
-                    else recordNotice = "На устройстве не найдено приложение камеры."
+                    runCatching { requestCircleVideo() }
+                        .onFailure { recordNotice = "Не удалось открыть камеру: ${it.message ?: "неизвестная ошибка"}" }
                 },
                 enabled = !recording
-            ) { Icon(Icons.Default.Videocam, "Записать видеокружок", tint = Accent) }
+            ) { Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
             IconButton(onClick = {
