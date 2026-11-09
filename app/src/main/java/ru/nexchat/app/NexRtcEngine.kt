@@ -1,0 +1,237 @@
+package ru.nexchat.app
+
+import android.content.Context
+import org.json.JSONObject
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
+import org.webrtc.Camera2Enumerator
+import org.webrtc.CameraVideoCapturer
+import org.webrtc.DataChannel
+import org.webrtc.EglBase
+import org.webrtc.IceCandidate
+import org.webrtc.MediaConstraints
+import org.webrtc.PeerConnection
+import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpReceiver
+import org.webrtc.SdpObserver
+import org.webrtc.SessionDescription
+import org.webrtc.SurfaceTextureHelper
+import org.webrtc.VideoSource
+import org.webrtc.VideoTrack
+
+/**
+ * Peer-to-peer WebRTC media engine. Signaling is transported separately by SupabaseChat.
+ * The caller owns this object and must call close() when the call screen leaves.
+ */
+class NexRtcEngine(
+    context: Context,
+    private val sendSignal: (type: String, payload: JSONObject) -> Unit,
+    private val onState: (String) -> Unit,
+    private val onRemoteVideo: (VideoTrack?) -> Unit
+) {
+    private val appContext = context.applicationContext
+    private val eglBase = EglBase.create()
+    private var factory: PeerConnectionFactory? = null
+    private var peer: PeerConnection? = null
+    private var audioSource: AudioSource? = null
+    private var audioTrack: AudioTrack? = null
+    private var videoSource: VideoSource? = null
+    private var videoTrack: VideoTrack? = null
+    private var cameraCapturer: CameraVideoCapturer? = null
+    private var textureHelper: SurfaceTextureHelper? = null
+    private var remoteVideo: VideoTrack? = null
+    private var closed = false
+
+    val eglContext get() = eglBase.eglBaseContext
+    val localVideoTrack get() = videoTrack
+
+    fun start(video: Boolean) {
+        if (closed || peer != null) return
+        try {
+            val init = PeerConnectionFactory.InitializationOptions.builder(appContext)
+                .setEnableInternalTracer(false)
+                .createInitializationOptions()
+            PeerConnectionFactory.initialize(init)
+            factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
+
+            val audioConstraints = MediaConstraints()
+            audioSource = factory!!.createAudioSource(audioConstraints)
+            audioTrack = factory!!.createAudioTrack("nexchat-audio", audioSource)
+            val iceServers = listOf(
+                PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+            )
+            val config = PeerConnection.RTCConfiguration(iceServers).apply {
+                sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            }
+            peer = factory!!.createPeerConnection(config, observer)
+                ?: throw IllegalStateException("Не удалось создать WebRTC-соединение")
+            peer!!.addTrack(audioTrack, listOf("nexchat-stream"))
+
+            if (video) startCamera()
+            onState("Медиа готово. Ожидаем соединение…")
+        } catch (e: Exception) {
+            onState("Ошибка запуска звонка: ${e.message ?: "неизвестная ошибка"}")
+            close()
+        }
+    }
+
+    private fun startCamera() {
+        val enumerator = Camera2Enumerator(appContext)
+        val cameraName = enumerator.deviceNames.firstOrNull { enumerator.isFrontFacing(it) }
+            ?: enumerator.deviceNames.firstOrNull()
+            ?: throw IllegalStateException("Камера не найдена")
+        cameraCapturer = enumerator.createCapturer(cameraName, null)
+            ?: throw IllegalStateException("Не удалось открыть камеру")
+        textureHelper = SurfaceTextureHelper.create("NexChatCamera", eglBase.eglBaseContext)
+        videoSource = factory!!.createVideoSource(false)
+        cameraCapturer!!.initialize(textureHelper, appContext, videoSource!!.capturerObserver)
+        cameraCapturer!!.startCapture(640, 480, 24)
+        videoTrack = factory!!.createVideoTrack("nexchat-video", videoSource)
+        peer!!.addTrack(videoTrack, listOf("nexchat-stream"))
+    }
+
+    fun createOffer() {
+        val pc = peer ?: return
+        pc.createOffer(object : SdpObserver {
+            override fun onCreateSuccess(description: SessionDescription?) {
+                if (description == null) return
+                pc.setLocalDescription(object : SdpObserver {
+                    override fun onSetSuccess() {
+                        sendSignal("offer", JSONObject().put("sdp", description.description))
+                    }
+                    override fun onSetFailure(error: String?) { onState("Не удалось подготовить звонок: $error") }
+                    override fun onCreateSuccess(description: SessionDescription?) {}
+                    override fun onCreateFailure(error: String?) {}
+                }, description)
+            }
+            override fun onSetSuccess() {}
+            override fun onCreateFailure(error: String?) { onState("Не удалось создать предложение звонка: $error") }
+            override fun onSetFailure(error: String?) {}
+        }, MediaConstraints())
+    }
+
+    fun handleSignal(type: String, payload: JSONObject) {
+        val pc = peer ?: return
+        when (type) {
+            "offer" -> {
+                val sdp = payload.optString("sdp")
+                if (sdp.isBlank()) return
+                pc.setRemoteDescription(object : SdpObserver {
+                    override fun onSetSuccess() {
+                        pc.createAnswer(object : SdpObserver {
+                            override fun onCreateSuccess(description: SessionDescription?) {
+                                if (description == null) return
+                                pc.setLocalDescription(object : SdpObserver {
+                                    override fun onSetSuccess() {
+                                        sendSignal("answer", JSONObject().put("sdp", description.description))
+                                    }
+                                    override fun onSetFailure(error: String?) { onState("Не удалось отправить ответ: $error") }
+                                    override fun onCreateSuccess(description: SessionDescription?) {}
+                                    override fun onCreateFailure(error: String?) {}
+                                }, description)
+                            }
+                            override fun onSetSuccess() {}
+                            override fun onCreateFailure(error: String?) { onState("Не удалось принять звонок: $error") }
+                            override fun onSetFailure(error: String?) {}
+                        }, MediaConstraints())
+                    }
+                    override fun onSetFailure(error: String?) { onState("Ошибка входящего звонка: $error") }
+                    override fun onCreateSuccess(description: SessionDescription?) {}
+                    override fun onCreateFailure(error: String?) {}
+                }, SessionDescription(SessionDescription.Type.OFFER, sdp))
+            }
+            "answer" -> {
+                val sdp = payload.optString("sdp")
+                if (sdp.isNotBlank()) pc.setRemoteDescription(noopSdpObserver, SessionDescription(SessionDescription.Type.ANSWER, sdp))
+            }
+            "ice" -> {
+                val candidate = IceCandidate(
+                    payload.optString("sdpMid"),
+                    payload.optInt("sdpMLineIndex"),
+                    payload.optString("candidate")
+                )
+                pc.addIceCandidate(candidate)
+            }
+            "cancel", "reject", "busy", "hangup" -> onState(
+                when (type) {
+                    "reject" -> "Звонок отклонён."
+                    "busy" -> "Собеседник занят."
+                    "cancel" -> "Звонок отменён."
+                    else -> "Звонок завершён."
+                }
+            )
+        }
+    }
+
+    private val noopSdpObserver = object : SdpObserver {
+        override fun onCreateSuccess(description: SessionDescription?) {}
+        override fun onSetSuccess() {}
+        override fun onCreateFailure(error: String?) {}
+        override fun onSetFailure(error: String?) { onState("Не удалось применить параметры звонка: $error") }
+    }
+
+    private val observer = object : PeerConnection.Observer {
+        override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
+        override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+            onState(when (state) {
+                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> "Соединение установлено"
+                PeerConnection.IceConnectionState.CHECKING -> "Устанавливаем соединение…"
+                PeerConnection.IceConnectionState.DISCONNECTED -> "Соединение прервано"
+                PeerConnection.IceConnectionState.FAILED -> "Не удалось установить соединение. Может потребоваться TURN-сервер."
+                PeerConnection.IceConnectionState.CLOSED -> "Звонок завершён"
+                else -> "Подключаемся…"
+            })
+        }
+        override fun onIceConnectionReceivingChange(receiving: Boolean) {}
+        override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
+        override fun onIceCandidate(candidate: IceCandidate?) {
+            if (candidate != null) sendSignal(
+                "ice",
+                JSONObject().put("sdpMid", candidate.sdpMid)
+                    .put("sdpMLineIndex", candidate.sdpMLineIndex)
+                    .put("candidate", candidate.sdp)
+            )
+        }
+        override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>?) {}
+        override fun onAddStream(stream: org.webrtc.MediaStream?) {
+            val track = stream?.videoTracks?.firstOrNull()
+            if (track != null) {
+                remoteVideo = track
+                onRemoteVideo(track)
+            }
+        }
+        override fun onRemoveStream(stream: org.webrtc.MediaStream?) {
+            remoteVideo = null
+            onRemoteVideo(null)
+        }
+        override fun onDataChannel(dataChannel: DataChannel?) {}
+        override fun onRenegotiationNeeded() {}
+        override fun onAddTrack(receiver: RtpReceiver?, mediaStreams: Array<org.webrtc.MediaStream>?) {
+            val track = receiver?.track() as? VideoTrack
+            if (track != null) {
+                remoteVideo = track
+                onRemoteVideo(track)
+            }
+        }
+    }
+
+    fun close() {
+        if (closed) return
+        closed = true
+        onRemoteVideo(null)
+        runCatching { cameraCapturer?.stopCapture() }
+        runCatching { cameraCapturer?.dispose() }
+        runCatching { videoTrack?.dispose() }
+        runCatching { videoSource?.dispose() }
+        runCatching { audioTrack?.dispose() }
+        runCatching { audioSource?.dispose() }
+        runCatching { peer?.close() }
+        runCatching { peer?.dispose() }
+        runCatching { factory?.dispose() }
+        runCatching { textureHelper?.dispose() }
+        runCatching { eglBase.release() }
+        cameraCapturer = null
+        peer = null
+        factory = null
+    }
+}
