@@ -258,7 +258,7 @@ object SupabaseChat {
                 return ChatApiResult(false, message = "Файл должен быть размером не более 50 МБ.")
             }
             val allowed = mimeType.startsWith("image/") || mimeType in listOf(
-                "video/mp4", "video/webm", "video/quicktime", "application/pdf", "text/plain",
+                "video/mp4", "video/webm", "video/quicktime", "audio/mp4", "application/pdf", "text/plain",
                 "application/zip",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
