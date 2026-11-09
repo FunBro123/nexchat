@@ -5,7 +5,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 data class AuthSession(val accessToken: String, val refreshToken: String, val email: String)
-data class AuthCallResult(val success: Boolean, val message: String, val session: AuthSession? = null)
+data class AuthCallResult(val success: Boolean, val message: String, val session: AuthSession? = null, val sessionExpired: Boolean = false)
 
 object SupabaseAuth {
     private fun configError(): String? {
@@ -32,7 +32,30 @@ object SupabaseAuth {
     fun refresh(refreshToken: String, email: String): AuthCallResult {
         configError()?.let { return AuthCallResult(false, it) }
         val result = post("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refreshToken))
-        return result.copy(session = result.session?.copy(email = email))
+        return result.copy(
+            session = result.session?.copy(email = email),
+            sessionExpired = !result.success && result.sessionExpired
+        )
+    }
+
+    fun signOut(accessToken: String) {
+        configError()?.let { return }
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10000
+                readTimeout = 10000
+                setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                setRequestProperty("Authorization", "Bearer $accessToken")
+                setRequestProperty("Accept", "application/json")
+            }
+            connection.responseCode
+        } catch (_: Exception) {
+            // Local credentials are cleared regardless; server revocation is best-effort.
+        } finally {
+            connection?.disconnect()
+        }
     }
 
     private fun post(path: String, body: JSONObject): AuthCallResult {
@@ -69,7 +92,7 @@ object SupabaseAuth {
                     status in 500..599 -> "Сервис авторизации временно недоступен."
                     else -> detail ?: "Ошибка авторизации (код $status)."
                 }
-                AuthCallResult(false, message)
+                AuthCallResult(false, message, sessionExpired = status == 400 && (detail?.contains("refresh", true) == true || detail?.contains("token", true) == true || detail?.contains("session", true) == true))
             }
         } catch (_: java.net.SocketTimeoutException) {
             AuthCallResult(false, "Сервер долго не отвечает. Проверь интернет.")
