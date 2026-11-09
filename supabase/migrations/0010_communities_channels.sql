@@ -96,16 +96,16 @@ with check (
   created_by = (select auth.uid())
   and exists (
     select 1 from public.community_members cm
-    where cm.community_id = community_id and cm.user_id = (select auth.uid()) and cm.role in ('owner','admin')
+    where cm.community_id = community_channels.community_id and cm.user_id = (select auth.uid()) and cm.role in ('owner','admin')
   )
 );
 drop policy if exists "Admins update channels" on public.community_channels;
 create policy "Admins update channels" on public.community_channels for update to authenticated
 using (
-  exists (select 1 from public.community_members cm where cm.community_id = community_id and cm.user_id = (select auth.uid()) and cm.role in ('owner','admin'))
+  exists (select 1 from public.community_members cm where cm.community_id = community_channels.community_id and cm.user_id = (select auth.uid()) and cm.role in ('owner','admin'))
 )
 with check (
-  exists (select 1 from public.community_members cm where cm.community_id = community_id and cm.user_id = (select auth.uid()) and cm.role in ('owner','admin'))
+  exists (select 1 from public.community_members cm where cm.community_id = community_channels.community_id and cm.user_id = (select auth.uid()) and cm.role in ('owner','admin'))
 );
 
 drop policy if exists "Members read community messages" on public.community_messages;
