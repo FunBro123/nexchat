@@ -49,6 +49,9 @@ fun CommunityHubScreen(
     var newDescription by remember { mutableStateOf("") }
     var channelName by remember { mutableStateOf("") }
     var channelDescription by remember { mutableStateOf("") }
+    var newCommunityPrivate by remember { mutableStateOf(false) }
+    var inviteCode by remember { mutableStateOf("") }
+    var generatedInvite by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     suspend fun reloadDirectory() {
@@ -114,12 +117,17 @@ fun CommunityHubScreen(
                     label = { Text("Описание") }, modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                     minLines = 2, maxLines = 3
                 )
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Приватное сообщество", color = Color.White, modifier = Modifier.weight(1f))
+                    Switch(checked = newCommunityPrivate, onCheckedChange = { newCommunityPrivate = it })
+                }
                 Button(
                     onClick = {
                         busy = true; notice = ""
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                SupabaseChat.createCommunity(accessToken, userId, newName.trim(), newDescription.trim())
+                                SupabaseChat.createCommunity(accessToken, userId, newName.trim(), newDescription.trim(),
+                                    if (newCommunityPrivate) "private" else "public")
                             }
                             if (result.success) {
                                 reloadDirectory()
@@ -138,7 +146,31 @@ fun CommunityHubScreen(
                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
                 ) { Text(if (busy) "Подожди…" else "Создать сообщество") }
 
-                Text("Открытые сообщества", color = Color.White, fontWeight = FontWeight.SemiBold,
+                OutlinedTextField(value = inviteCode, onValueChange = { inviteCode = it.take(36) },
+                    label = { Text("Код приглашения") }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
+                Button(onClick = {
+                    busy = true; notice = ""
+                    scope.launch {
+                        val joined = withContext(Dispatchers.IO) {
+                            SupabaseChat.redeemCommunityInvite(accessToken, inviteCode.trim())
+                        }
+                        if (joined.success && joined.value != null) {
+                            reloadDirectory()
+                            val found = communities.firstOrNull { it.id == joined.value }
+                            if (found != null) {
+                                selectedCommunity = found
+                                reloadChannels(found.id)
+                                reloadMembers(found.id)
+                                screen = "channels"
+                                inviteCode = ""
+                            } else notice = "Приглашение принято. Обнови список сообществ."
+                        } else notice = joined.message
+                        busy = false
+                    }
+                }, enabled = !busy && inviteCode.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text("Вступить по приглашению")
+                }
+                Text("Доступные сообщества", color = Color.White, fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
                 if (communities.isEmpty()) {
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -153,7 +185,8 @@ fun CommunityHubScreen(
                                 if (community.description.isNotBlank()) Text(community.description, color = CommunityMuted,
                                     fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
                                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (role == null) "Открытое сообщество" else "Участник · $role",
+                                    Text((if (community.visibility == "private") "Приватное" else "Открытое") +
+                                        if (role == null) " сообщество" else " · $role",
                                         color = CommunityMuted, fontSize = 11.sp, modifier = Modifier.weight(1f))
                                     TextButton(
                                         enabled = !busy,
@@ -188,6 +221,43 @@ fun CommunityHubScreen(
             "channels" -> {
                 val community = selectedCommunity
                 if (community != null && memberships[community.id] in setOf("owner", "admin")) {
+                    Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Приватность: ${if (community.visibility == "private") "закрытое" else "открытое"}",
+                            color = CommunityMuted, modifier = Modifier.weight(1f))
+                        TextButton(enabled = !busy && memberships[community.id] == "owner", onClick = {
+                            busy = true
+                            scope.launch {
+                                val next = if (community.visibility == "private") "public" else "private"
+                                val changed = withContext(Dispatchers.IO) {
+                                    SupabaseChat.setCommunityVisibility(accessToken, community.id, next)
+                                }
+                                if (changed.success) {
+                                    selectedCommunity = community.copy(visibility = next)
+                                    reloadDirectory()
+                                    notice = "Приватность обновлена."
+                                } else notice = changed.message
+                                busy = false
+                            }
+                        }) { Text("Изменить") }
+                    }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Приглашение на 7 дней · до 25 вступлений", color = CommunityMuted,
+                            fontSize = 10.sp, modifier = Modifier.weight(1f))
+                        TextButton(enabled = !busy, onClick = {
+                            busy = true; generatedInvite = ""
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    SupabaseChat.createCommunityInvite(accessToken, community.id)
+                                }
+                                if (result.success) generatedInvite = result.value.orEmpty()
+                                else notice = result.message
+                                busy = false
+                            }
+                        }) { Text("Создать код") }
+                    }
+                    if (generatedInvite.isNotBlank()) {
+                        Text("Код: $generatedInvite", color = CommunityAccent, fontSize = 12.sp)
+                    }
                     OutlinedTextField(value = channelName, onValueChange = { channelName = it.take(40) },
                         label = { Text("Название канала") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(value = channelDescription, onValueChange = { channelDescription = it.take(300) },
