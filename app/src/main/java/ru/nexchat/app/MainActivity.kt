@@ -592,7 +592,7 @@ private fun NexChatApp() {
                                         }
                                         if (sent.success) {
                                             val updated = withContext(Dispatchers.IO) { SupabaseChat.loadMessages(active.accessToken, chat.id) }
-                                            if (updated.success) messages = updated.value.orEmpty()
+                                            if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedBy { it.createdAt }
                                             notice = "Голосовое сообщение отправлено."
                                         } else notice = sent.message
                                     } else notice = uploaded.message
@@ -619,7 +619,7 @@ private fun NexChatApp() {
                                             }
                                             if (sent.success) {
                                                 val updated = withContext(Dispatchers.IO) { SupabaseChat.loadMessages(active.accessToken, chat.id) }
-                                                if (updated.success) messages = updated.value.orEmpty()
+                                                if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedBy { it.createdAt }
                                                 notice = "Вложение отправлено."
                                             } else notice = sent.message
                                         } else notice = uploaded.message
@@ -653,7 +653,7 @@ private fun NexChatApp() {
                                             val updated = withContext(Dispatchers.IO) {
                                                 SupabaseChat.loadMessages(active.accessToken, chat.id)
                                             }
-                                            if (updated.success) messages = updated.value.orEmpty()
+                                            if (updated.success) messages = (messages + updated.value.orEmpty()).distinctBy { it.id }.sortedBy { it.createdAt }
                                             else notice = updated.message
                                         }
                                     }
