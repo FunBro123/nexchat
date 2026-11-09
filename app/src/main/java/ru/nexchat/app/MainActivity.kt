@@ -5,6 +5,7 @@ import android.net.Uri
 import android.content.Intent
 import android.media.MediaRecorder
 import android.media.MediaPlayer
+import java.util.UUID
 import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -23,6 +24,8 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
@@ -44,6 +47,12 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import org.webrtc.EglBase
+import org.webrtc.SurfaceViewRenderer
+import org.webrtc.VideoTrack
 
 private val Bg = Color(0xFF050A14)
 private val Panel = Color(0xFF111A2A)
@@ -90,6 +99,18 @@ private fun NexChatApp() {
     var groupInviteUsername by remember { mutableStateOf("") }
     var groupManageNotice by remember { mutableStateOf("") }
     var groupManageBusy by remember { mutableStateOf(false) }
+    var activeCallId by remember { mutableStateOf<String?>(null) }
+    var activeCallChatId by remember { mutableStateOf<String?>(null) }
+    var activeCallPeerId by remember { mutableStateOf<String?>(null) }
+    var activeCallTitle by remember { mutableStateOf("Звонок") }
+    var activeCallVideo by remember { mutableStateOf(false) }
+    var incomingCall by remember { mutableStateOf(false) }
+    var callAccepted by remember { mutableStateOf(false) }
+    var incomingOffer by remember { mutableStateOf<NexCallSignal?>(null) }
+    var callStatus by remember { mutableStateOf("Подготовка звонка…") }
+    var callEngine by remember { mutableStateOf<NexRtcEngine?>(null) }
+    var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
+    val processedCallSignalIds = remember { mutableStateListOf<String>() }
     var profileUsername by remember { mutableStateOf("") }
     var profileDisplayName by remember { mutableStateOf("") }
     var profileAvatarPath by remember { mutableStateOf<String?>(null) }
@@ -98,6 +119,53 @@ private fun NexChatApp() {
     var profileBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    fun startDirectCall(chat: NexChat, video: Boolean) {
+        val active = session
+        if (active == null) {
+            notice = "Сначала войди в аккаунт."
+            return
+        }
+        if (chat.isGroup) {
+            notice = "Пока доступны звонки один на один."
+            return
+        }
+        scope.launch {
+            notice = "Подготавливаю звонок…"
+            val peer = withContext(Dispatchers.IO) {
+                SupabaseChat.findCallPeer(active.accessToken, chat.id, userId)
+            }
+            if (!peer.success || peer.value.isNullOrBlank()) {
+                notice = peer.message.ifBlank { "Не удалось найти собеседника." }
+            } else {
+                activeCallId = UUID.randomUUID().toString()
+                activeCallChatId = chat.id
+                activeCallPeerId = peer.value
+                activeCallTitle = chat.title
+                activeCallVideo = video
+                incomingCall = false
+                callAccepted = true
+                incomingOffer = null
+                callStatus = "Вызываем собеседника…"
+                processedCallSignalIds.clear()
+                page = "call"
+                notice = ""
+            }
+        }
+    }
+
+    fun clearActiveCall() {
+        runCatching { callEngine?.close() }
+        callEngine = null
+        remoteVideoTrack = null
+        activeCallId = null
+        activeCallChatId = null
+        activeCallPeerId = null
+        incomingOffer = null
+        incomingCall = false
+        callAccepted = false
+        page = if (selectedChat != null) "chat" else "home"
+    }
 
     suspend fun reloadChats() {
         val active = session ?: return
