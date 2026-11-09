@@ -1056,7 +1056,7 @@ object SupabaseChat {
                 val (participantCode, participantRaw) = request("GET", participantPath, accessToken)
                 if (participantCode !in 200..299) return@filter false
                 val participant = JSONArray(participantRaw).optJSONObject(0)
-                participant?.optString("status") in setOf("invited", "ringing")
+                participant?.optString("status")?.let { it == "invited" || it == "ringing" } == true
             }
             ChatApiResult(true, pendingSignals)
         } catch (_: Exception) {
