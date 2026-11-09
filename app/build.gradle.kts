@@ -37,6 +37,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.6")
     implementation("androidx.security:security-crypto:1.1.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.media3:media3-exoplayer:1.4.1")
+    implementation("androidx.media3:media3-ui:1.4.1")
     implementation("io.github.webrtc-sdk:android:150.7871.04")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
