@@ -2000,7 +2000,7 @@ private fun CallScreen(
                         )
                     ) {
                         Icon(
-                            if (microphoneEnabled) Icons.Default.Mic else Icons.Default.MicOff,
+                            Icons.Default.Mic,
                             contentDescription = null
                         )
                         Spacer(Modifier.width(6.dp))
@@ -2015,7 +2015,7 @@ private fun CallScreen(
                             )
                         ) {
                             Icon(
-                                if (cameraEnabled) Icons.Default.Videocam else Icons.Default.VideocamOff,
+                                Icons.Default.Videocam,
                                 contentDescription = null
                             )
                             Spacer(Modifier.width(6.dp))
