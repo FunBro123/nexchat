@@ -601,7 +601,7 @@ private fun ProfileScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            IconButton(onClick = onBack, enabled = !recording) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
             Text("Профиль", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold)
         }
         Text("Настрой имя, ник и фотографию профиля.", color = Muted, fontSize = 12.sp)
@@ -790,6 +790,16 @@ private fun ChatScreen(
                 recordNotice = "Не удалось начать запись."
             }
         } else recordNotice = "Разреши доступ к микрофону, чтобы записать голосовое сообщение."
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val activeRecorder = recorder
+            if (activeRecorder != null) {
+                runCatching { activeRecorder.stop() }
+                activeRecorder.release()
+                recordingFile?.delete()
+            }
+        }
     }
     val attachmentPicker = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.GetContent()
