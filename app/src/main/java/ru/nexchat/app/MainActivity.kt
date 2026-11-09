@@ -645,8 +645,8 @@ private fun NexChatApp() {
                                                     val count = input.read(buffer)
                                                     if (count < 0) break
                                                     total += count
-                                                    if (total > 20 * 1024 * 1024) {
-                                                        throw IllegalArgumentException("Файл больше 20 МБ: это ограничение защищает память телефона.")
+                                                    if (total > 50 * 1024 * 1024) {
+                                                        throw IllegalArgumentException("Файл больше 50 МБ: это ограничение защищает память телефона.")
                                                     }
                                                     output.write(buffer, 0, count)
                                                 }
@@ -1051,17 +1051,17 @@ private fun ProfileScreen(
         )
         OutlinedTextField(
             value = username, onValueChange = { value ->
-                onUsername(value.filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(24))
+                onUsername(value.filter { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '_' }.take(32))
             },
             modifier = Modifier.fillMaxWidth(), label = { Text("Уникальный ник") },
             leadingIcon = { Text("@", color = Cyan) },
-            supportingText = { Text("3–24 символа: латинские буквы, цифры и _") },
+            supportingText = { Text("3–32 символа: латинские буквы, цифры и _") },
             singleLine = true, enabled = !busy
         )
         if (notice.isNotBlank()) {
             Text(notice, color = if (notice == "Профиль сохранён.") Green else Color(0xFFFFC477), fontSize = 12.sp)
         }
-        val profileValid = username.matches(Regex("^[A-Za-z0-9_]{3,24}$")) &&
+        val profileValid = username.matches(Regex("^[A-Za-z0-9_]{3,32}$")) &&
             displayName.isNotBlank() && displayName.length <= 80
         GradientButton(
             if (busy) "Подожди…" else "Сохранить профиль",
@@ -1069,7 +1069,7 @@ private fun ProfileScreen(
             onSave
         )
         if (!profileValid && !busy) {
-            Text("Для сохранения укажи ник длиной 3–24 символа и отображаемое имя.", color = Muted, fontSize = 11.sp)
+            Text("Для сохранения укажи ник длиной 3–32 символа и отображаемое имя.", color = Muted, fontSize = 11.sp)
         }
         TextButton(onClick = onLogout, enabled = !busy) {
             Text("Выйти из аккаунта", color = Color(0xFFFF9A9A))
