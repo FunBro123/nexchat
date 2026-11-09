@@ -60,6 +60,47 @@ import org.webrtc.EglBase
 import org.webrtc.SurfaceViewRenderer
 import org.webrtc.VideoTrack
 
+@androidx.media3.common.util.UnstableApi
+private suspend fun compressVideoForChat(context: android.content.Context, sourceUri: Uri): File =
+    kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+        val output = File(context.cacheDir, "nexchat_video_${System.currentTimeMillis()}.mp4")
+        val item = androidx.media3.transformer.EditedMediaItem.Builder(
+            androidx.media3.common.MediaItem.fromUri(sourceUri)
+        ).setEffects(
+            androidx.media3.transformer.Effects(
+                emptyList(),
+                listOf(androidx.media3.effect.Presentation.createForHeight(720))
+            )
+        ).build()
+        val transformer = androidx.media3.transformer.Transformer.Builder(context)
+            .setVideoMimeType(androidx.media3.common.MimeTypes.VIDEO_H264)
+            .setAudioMimeType(androidx.media3.common.MimeTypes.AUDIO_AAC)
+            .addListener(object : androidx.media3.transformer.Transformer.Listener {
+                override fun onCompleted(
+                    composition: androidx.media3.transformer.Composition,
+                    exportResult: androidx.media3.transformer.ExportResult
+                ) {
+                    if (continuation.isActive) continuation.resumeWith(Result.success(output))
+                    else output.delete()
+                }
+                override fun onError(
+                    composition: androidx.media3.transformer.Composition,
+                    exportResult: androidx.media3.transformer.ExportResult,
+                    exportException: androidx.media3.transformer.ExportException
+                ) {
+                    output.delete()
+                    if (continuation.isActive) continuation.resumeWith(
+                        Result.failure(java.io.IOException("Не удалось оптимизировать видео: ${exportException.message}", exportException))
+                    )
+                }
+            }).build()
+        continuation.invokeOnCancellation { runCatching { transformer.cancel() }; output.delete() }
+        runCatching { transformer.start(item, output.absolutePath) }.onFailure {
+            output.delete()
+            if (continuation.isActive) continuation.resumeWith(Result.failure(it))
+        }
+    }
+
 private val Bg = Color(0xFF050A14)
 private val Panel = Color(0xFF111A2A)
 private val Muted = Color(0xFF8491A8)
@@ -659,26 +700,47 @@ private fun NexChatApp() {
                                         }
                                     }
                                 }
-                                val mime = resolver.getType(uri) ?: "application/octet-stream"
+                                val originalMime = resolver.getType(uri) ?: "application/octet-stream"
                                 scope.launch {
-                                    notice = "Загружаю вложение…"
-                                    if (fileSize > 50L * 1024 * 1024) {
-                                        notice = "Файл больше 50 МБ."
-                                    } else {
-                                        val uploaded = withContext(Dispatchers.IO) {
-                                            val input = resolver.openInputStream(uri)
+                                    var optimizedFile: File? = null
+                                    try {
+                                        var uploadName = fileName
+                                        var uploadMime = originalMime
+                                        var uploadSize = fileSize
+                                        notice = if (originalMime.startsWith("video/")) "Оптимизирую видео…" else "Загружаю вложение…"
+                                        val input: java.io.InputStream
+                                        if (originalMime.startsWith("video/")) {
+                                            val optimized = withContext(Dispatchers.IO) { compressVideoForChat(context, uri) }
+                                            optimizedFile = optimized
+                                            uploadName = fileName.substringBeforeLast('.', fileName) + ".mp4"
+                                            uploadMime = "video/mp4"
+                                            uploadSize = optimized.length()
+                                            input = optimized.inputStream()
+                                            notice = "Отправляю оптимизированное видео…"
+                                        } else {
+                                            input = resolver.openInputStream(uri)
                                                 ?: throw java.io.IOException("Не удалось открыть выбранный файл.")
-                                            input.use { SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, it, fileSize, fileName, mime) }
                                         }
-                                        if (uploaded.success && uploaded.value != null) {
-                                            val sent = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, fileName, mime, fileSize.coerceAtLeast(0L))
+                                        if (uploadSize > 50L * 1024 * 1024) {
+                                            notice = "Файл больше 50 МБ даже после оптимизации."
+                                        } else {
+                                            val uploaded = withContext(Dispatchers.IO) {
+                                                input.use { SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, it, uploadSize, uploadName, uploadMime) }
                                             }
-                                            if (sent.success && sent.value != null) {
-                                                messages = (messages + sent.value).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
-                                                notice = "Вложение отправлено."
-                                            } else notice = sent.message
-                                        } else notice = uploaded.message
+                                            if (uploaded.success && uploaded.value != null) {
+                                                val sent = withContext(Dispatchers.IO) {
+                                                    SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, uploadName, uploadMime, uploadSize.coerceAtLeast(0L))
+                                                }
+                                                if (sent.success && sent.value != null) {
+                                                    messages = (messages + sent.value).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                                    notice = if (uploadMime.startsWith("video/")) "Оптимизированное видео отправлено." else "Вложение отправлено."
+                                                } else notice = sent.message
+                                            } else notice = uploaded.message
+                                        }
+                                    } catch (error: Exception) {
+                                        notice = error.message ?: "Не удалось подготовить вложение."
+                                    } finally {
+                                        optimizedFile?.delete()
                                     }
                                 }
                             },
