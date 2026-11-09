@@ -79,6 +79,10 @@ private fun NexChatApp() {
     var groupUsernames by remember { mutableStateOf("") }
     var groupNotice by remember { mutableStateOf("") }
     var groupBusy by remember { mutableStateOf(false) }
+    var groupMembers by remember { mutableStateOf(emptyList<NexGroupMember>()) }
+    var groupInviteUsername by remember { mutableStateOf("") }
+    var groupManageNotice by remember { mutableStateOf("") }
+    var groupManageBusy by remember { mutableStateOf(false) }
     var profileUsername by remember { mutableStateOf("") }
     var profileDisplayName by remember { mutableStateOf("") }
     var profileAvatarPath by remember { mutableStateOf<String?>(null) }
@@ -238,6 +242,53 @@ private fun NexChatApp() {
                     },
                     onBack = { page = "home" }
                 )
+                "group_manage" -> {
+                    val active = session
+                    val group = selectedChat
+                    if (active != null && group != null && group.isGroup) {
+                        GroupManageScreen(
+                            group = group, members = groupMembers,
+                            inviteUsername = groupInviteUsername,
+                            onInviteUsername = { groupInviteUsername = it },
+                            notice = groupManageNotice, busy = groupManageBusy,
+                            currentUserId = userId,
+                            onInvite = {
+                                val name = groupInviteUsername.trim().removePrefix("@")
+                                if (name.isBlank()) groupManageNotice = "Введи ник пользователя."
+                                else {
+                                    groupManageBusy = true
+                                    groupManageNotice = ""
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            SupabaseChat.addGroupMember(active.accessToken, group.id, name)
+                                        }
+                                        if (result.success) {
+                                            groupInviteUsername = ""
+                                            val updated = withContext(Dispatchers.IO) { SupabaseChat.listGroupMembers(active.accessToken, group.id) }
+                                            if (updated.success) groupMembers = updated.value.orEmpty() else groupManageNotice = updated.message
+                                        } else groupManageNotice = result.message
+                                        groupManageBusy = false
+                                    }
+                                }
+                            },
+                            onRemove = { member ->
+                                groupManageBusy = true
+                                groupManageNotice = ""
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        SupabaseChat.removeGroupMember(active.accessToken, group.id, member.userId)
+                                    }
+                                    if (result.success) {
+                                        val updated = withContext(Dispatchers.IO) { SupabaseChat.listGroupMembers(active.accessToken, group.id) }
+                                        if (updated.success) groupMembers = updated.value.orEmpty() else groupManageNotice = updated.message
+                                    } else groupManageNotice = result.message
+                                    groupManageBusy = false
+                                }
+                            },
+                            onBack = { page = "chat" }
+                        )
+                    }
+                }
                 "chat" -> {
                     val active = session
                     val chat = selectedChat
@@ -254,6 +305,15 @@ private fun NexChatApp() {
                         ChatScreen(
                             chat = chat, messages = messages, currentUserId = userId,
                             draft = draft, onDraft = { draft = it },
+                            onManage = if (chat.isGroup) ({
+                                page = "group_manage"
+                                groupManageNotice = ""
+                                groupInviteUsername = ""
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { SupabaseChat.listGroupMembers(active.accessToken, chat.id) }
+                                    if (result.success) groupMembers = result.value.orEmpty() else groupManageNotice = result.message
+                                }
+                            }) else null,
                             onSend = {
                                 val text = draft.trim()
                                 if (text.isNotEmpty()) {
@@ -580,9 +640,58 @@ private fun GroupCreateScreen(
 }
 
 @Composable
+private fun GroupManageScreen(
+    group: NexChat, members: List<NexGroupMember>,
+    inviteUsername: String, onInviteUsername: (String) -> Unit,
+    notice: String, busy: Boolean, currentUserId: String,
+    onInvite: () -> Unit, onRemove: (NexGroupMember) -> Unit, onBack: () -> Unit
+) {
+    val currentIsAdmin = members.any { it.userId == currentUserId && it.isAdmin }
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            Column(Modifier.weight(1f)) {
+                Text("Управление группой", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                Text(group.title, color = Muted, fontSize = 12.sp)
+            }
+        }
+        if (currentIsAdmin) {
+            Text("Добавить участника", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp, bottom = 8.dp))
+            OutlinedTextField(
+                value = inviteUsername, onValueChange = onInviteUsername,
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                placeholder = { Text("@username") }, enabled = !busy
+            )
+            Spacer(Modifier.height(8.dp))
+            GradientButton(if (busy) "Подожди…" else "Пригласить", !busy, onInvite)
+        } else {
+            Text("Список участников. Управлять составом может администратор.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
+        }
+        if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+        Text("Участники · ${members.size}", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        LazyColumn(Modifier.weight(1f)) {
+            items(members, key = { it.userId }) { member ->
+                Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(member.displayName.ifBlank { member.username }, 42)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(member.displayName.ifBlank { member.username }, color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text("@${member.username} · ${if (member.isAdmin) "Администратор" else "Участник"}", color = if (member.isAdmin) Cyan else Muted, fontSize = 11.sp)
+                    }
+                    if (currentIsAdmin && !member.isAdmin && !busy) {
+                        TextButton(onClick = { onRemove(member) }) { Text("Убрать", color = Color(0xFFFF9A9A)) }
+                    }
+                }
+                HorizontalDivider(color = Color(0xFF1B2638))
+            }
+        }
+    }
+}
+
+@Composable
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, currentUserId: String,
-    draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit
+    draft: String, onDraft: (String) -> Unit, onSend: () -> Unit, onBack: () -> Unit,
+    onManage: (() -> Unit)? = null
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -590,8 +699,9 @@ private fun ChatScreen(
             Avatar(chat.title, 42)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text("Сообщения синхронизируются с сервером", color = Green, fontSize = 10.sp)
+                Text(if (chat.isGroup) "Групповой чат" else "Сообщения синхронизируются с сервером", color = Green, fontSize = 10.sp)
             }
+            if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
         LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
