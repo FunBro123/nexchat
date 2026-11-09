@@ -75,6 +75,10 @@ private fun NexChatApp() {
     var foundUsers by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
     var searchNotice by remember { mutableStateOf("") }
     var searchBusy by remember { mutableStateOf(false) }
+    var groupTitle by remember { mutableStateOf("") }
+    var groupUsernames by remember { mutableStateOf("") }
+    var groupNotice by remember { mutableStateOf("") }
+    var groupBusy by remember { mutableStateOf(false) }
     var profileUsername by remember { mutableStateOf("") }
     var profileDisplayName by remember { mutableStateOf("") }
     var profileAvatarPath by remember { mutableStateOf<String?>(null) }
@@ -139,6 +143,7 @@ private fun NexChatApp() {
                 "home" -> HomeScreen(
                     chats = chats,
                     onNewChat = { searchText = ""; foundUsers = emptyList(); searchNotice = ""; page = "users" },
+                    onNewGroup = { groupTitle = ""; groupUsernames = ""; groupNotice = ""; page = "group_create" },
                     onOpenChat = { selectedChat = it; messages = emptyList(); page = "chat" },
                     onProfile = {
                         page = "profile"
@@ -164,6 +169,38 @@ private fun NexChatApp() {
                             profileBusy = false
                         }
                     }
+                )
+                "group_create" -> GroupCreateScreen(
+                    title = groupTitle, onTitle = { groupTitle = it },
+                    usernames = groupUsernames, onUsernames = { groupUsernames = it },
+                    notice = groupNotice, busy = groupBusy,
+                    onCreate = {
+                        val active = session
+                        val cleanTitle = groupTitle.trim()
+                        val names = groupUsernames.split(',', '\n', ';').map { it.trim().removePrefix("@") }.filter { it.isNotBlank() }.distinctBy { it.lowercase() }
+                        if (active == null) {
+                            groupNotice = "Нужно войти в аккаунт."
+                        } else if (cleanTitle.isBlank()) {
+                            groupNotice = "Укажи название группы."
+                        } else {
+                            groupBusy = true
+                            groupNotice = ""
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    SupabaseChat.createGroupChat(active.accessToken, cleanTitle, names)
+                                }
+                                if (result.success && result.value != null) {
+                                    val group = NexChat(result.value, cleanTitle, true, "")
+                                    selectedChat = group
+                                    messages = emptyList()
+                                    page = "chat"
+                                    reloadChats()
+                                } else groupNotice = result.message
+                                groupBusy = false
+                            }
+                        }
+                    },
+                    onBack = { page = "home" }
                 )
                 "users" -> UserSearchScreen(
                     query = searchText, onQuery = { searchText = it },
@@ -368,7 +405,7 @@ private fun LoginScreen(
 
 @Composable
 private fun HomeScreen(
-    chats: List<NexChat>, onNewChat: () -> Unit,
+    chats: List<NexChat>, onNewChat: () -> Unit, onNewGroup: () -> Unit,
     onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -383,6 +420,7 @@ private fun HomeScreen(
             Text("Сообщения", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             IconButton(onClick = onNewChat) { Icon(Icons.Default.Add, "Новый чат", tint = Cyan) }
         }
+        TextButton(onClick = onNewGroup, modifier = Modifier.padding(start = 14.dp)) { Text("＋ Создать группу", color = Cyan) }
         if (chats.isEmpty()) {
             Column(Modifier.fillMaxWidth().weight(1f).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Default.ChatBubble, null, tint = Accent, modifier = Modifier.size(48.dp))
@@ -506,6 +544,38 @@ private fun UserSearchScreen(
                 HorizontalDivider(color = Color(0xFF1B2638))
             }
         }
+    }
+}
+
+@Composable
+private fun GroupCreateScreen(
+    title: String, onTitle: (String) -> Unit,
+    usernames: String, onUsernames: (String) -> Unit,
+    notice: String, busy: Boolean, onCreate: () -> Unit, onBack: () -> Unit
+) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            Text("Новая группа", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+        }
+        Text("Создай группу и пригласи людей по их никам NEXCHAT.", color = Muted, fontSize = 12.sp)
+        OutlinedTextField(
+            value = title, onValueChange = onTitle, modifier = Modifier.fillMaxWidth(),
+            label = { Text("Название группы") }, singleLine = true, enabled = !busy
+        )
+        OutlinedTextField(
+            value = usernames, onValueChange = onUsernames, modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+            label = { Text("Ники участников") },
+            placeholder = { Text("@alex, @maria, @dan") },
+            supportingText = { Text("Можно перечислить через запятую или с новой строки. Себя добавлять не нужно.") },
+            enabled = !busy
+        )
+        if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 12.sp)
+        GradientButton(if (busy) "Создаём…" else "Создать группу", !busy, onCreate)
+        Text("Ты автоматически станешь администратором группы.", color = Muted, fontSize = 11.sp)
     }
 }
 
