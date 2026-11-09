@@ -314,6 +314,11 @@ private fun NexChatApp() {
         else notice = result.message
     }
 
+    // Refresh persisted direct and group chats whenever the user returns to the chat list.
+    LaunchedEffect(session?.accessToken, userId, page) {
+        if (page == "home" && session != null && userId.isNotBlank()) reloadChats()
+    }
+
     LaunchedEffect(session?.accessToken, userId, page) {
         val active = session ?: return@LaunchedEffect
         if (page == "call" || userId.isBlank()) return@LaunchedEffect
