@@ -668,21 +668,14 @@ private fun NexChatApp() {
                                         val uploaded = withContext(Dispatchers.IO) {
                                             val input = resolver.openInputStream(uri)
                                                 ?: throw java.io.IOException("Не удалось открыть выбранный файл.")
-                                            SupabaseChat.uploadChatMedia(
-                                                active.accessToken, chat.id, userId,
-                                                input, fileSize, fileName, mime
-                                            )
+                                            input.use { SupabaseChat.uploadChatMedia(active.accessToken, chat.id, userId, it, fileSize, fileName, mime) }
                                         }
                                         if (uploaded.success && uploaded.value != null) {
                                             val sent = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendAttachment(
-                                                    active.accessToken, chat.id, userId, uploaded.value,
-                                                    fileName, mime, fileSize.coerceAtLeast(0L)
-                                                )
+                                                SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, fileName, mime, fileSize.coerceAtLeast(0L))
                                             }
                                             if (sent.success && sent.value != null) {
-                                                messages = (messages + sent.value).distinctBy { it.id }
-                                                    .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                                messages = (messages + sent.value).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                                 notice = "Вложение отправлено."
                                             } else notice = sent.message
                                         } else notice = uploaded.message
@@ -1732,77 +1725,56 @@ private fun FileAttachmentBubble(
 @Composable
 private fun CircularVideoMessage(message: NexMessage, accessToken: String) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    val signedUrl by produceState<String?>(initialValue = null, message.attachmentPath, accessToken) {
-        value = withContext(Dispatchers.IO) {
-            SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value
-        }
+    val signedUrl by produceState<String?>(null, message.attachmentPath, accessToken) {
+        value = withContext(Dispatchers.IO) { SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!).value }
     }
-    var playerTextureView by remember(message.id) { mutableStateOf<android.view.TextureView?>(null) }
-    var playing by remember(message.id) { mutableStateOf(false) }
+    var showPlayer by remember(message.id) { mutableStateOf(false) }
     var failed by remember(message.id) { mutableStateOf(false) }
-    val exoPlayer = remember(message.id, signedUrl) {
+    val player = remember(message.id, signedUrl) {
         if (signedUrl.isNullOrBlank()) null else runCatching {
             androidx.media3.exoplayer.ExoPlayer.Builder(context).build().apply {
                 setMediaItem(androidx.media3.common.MediaItem.fromUri(signedUrl!!))
-                repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
                 addListener(object : androidx.media3.common.Player.Listener {
-                    override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = true; playing = false }
-                    override fun onPlaybackStateChanged(state: Int) {
-                        if (state == androidx.media3.common.Player.STATE_ENDED) {
-                            seekTo(0)
-                            pause()
-                        }
-                    }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) { failed = true }
                 })
                 prepare()
             }
         }.getOrNull()
     }
-    DisposableEffect(exoPlayer) {
-        onDispose {
-            playerTextureView?.let { runCatching { exoPlayer?.clearVideoTextureView(it) } }
-            runCatching { exoPlayer?.release() }
+    DisposableEffect(player) { onDispose { runCatching { player?.release() } } }
+    Row(
+        Modifier.widthIn(min = 210.dp, max = 270.dp).clip(RoundedCornerShape(18.dp))
+            .background(Panel).clickable(enabled = player != null) { showPlayer = true }.padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(62.dp).clip(RoundedCornerShape(14.dp))
+            .background(Brush.linearGradient(listOf(Accent, Color(0xFF263D70)))), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Videocam, null, tint = Color.White, modifier = Modifier.size(30.dp))
+            Text("▶", color = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp), fontSize = 11.sp)
+        }
+        Column(Modifier.weight(1f).padding(start = 11.dp)) {
+            Text("Видеосообщение", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (player == null) "Загружаю…" else if (failed) "Ошибка воспроизведения" else "Нажми, чтобы посмотреть", color = Muted, fontSize = 10.sp)
         }
     }
-    Box(
-        Modifier.size(176.dp).clip(CircleShape)
-            .background(Brush.linearGradient(listOf(Accent, Color(0xFF263D70))))
-            .clickable {
-                if (exoPlayer != null) {
-                    if (exoPlayer.isPlaying) exoPlayer.pause() else {
-                        if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED) exoPlayer.seekTo(0)
-                        exoPlayer.play()
-                    }
+    if (showPlayer && player != null) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { player.pause(); showPlayer = false },
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+            Column(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF080E1B)).padding(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(message.attachmentName ?: "Видеосообщение", color = Color.White, modifier = Modifier.weight(1f), maxLines = 1)
+                    TextButton(onClick = { player.pause(); showPlayer = false }) { Text("Закрыть", color = Cyan) }
                 }
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        if (exoPlayer != null) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize().clip(CircleShape),
-                factory = { viewContext ->
-                    android.view.TextureView(viewContext).also {
-                        playerTextureView = it
-                        exoPlayer.setVideoTextureView(it)
-                    }
-                },
-                update = {
-                    if (it !== playerTextureView) playerTextureView = it
-                    exoPlayer.setVideoTextureView(it)
-                }
-            )
-        } else {
-            Icon(Icons.Default.Videocam, contentDescription = null, tint = Color.White.copy(alpha = .8f), modifier = Modifier.size(54.dp))
-        }
-        if (!playing) {
-            Box(Modifier.size(48.dp).clip(CircleShape).background(Color.Black.copy(alpha = .58f)), contentAlignment = Alignment.Center) {
-                Text(if (failed) "!" else if (signedUrl == null) "…" else "▶", color = Color.White, fontSize = 23.sp)
+                AndroidView(
+                    modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp)),
+                    factory = { androidx.media3.ui.PlayerView(it).apply { this.player = player; useController = true } },
+                    update = { it.player = player }
+                )
+                Text("Видео воспроизводится внутри NEXCHAT", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
 }
-
 @Composable
 private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
     val scope = rememberCoroutineScope()
