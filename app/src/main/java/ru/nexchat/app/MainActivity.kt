@@ -1844,19 +1844,26 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
     var playing by remember(message.id) { mutableStateOf(false) }
     var loading by remember(message.id) { mutableStateOf(false) }
     var error by remember(message.id) { mutableStateOf("") }
-
-    DisposableEffect(message.id) {
-        onDispose {
-            runCatching { player?.release() }
-            player = null
+    var durationMs by remember(message.id) { mutableStateOf(0) }
+    var positionMs by remember(message.id) { mutableStateOf(0) }
+    val bars = listOf(8, 15, 11, 20, 13, 24, 16, 10, 19, 25, 14, 21, 12, 18, 9, 22, 15, 11, 20, 13, 24, 16, 10, 18)
+    LaunchedEffect(playing, player) {
+        while (playing && player != null) {
+            positionMs = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+            delay(180)
         }
     }
-
+    DisposableEffect(message.id) {
+        onDispose { runCatching { player?.release() }; player = null }
+    }
+    val progress = if (durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    fun timeLabel(ms: Int): String {
+        val seconds = (ms / 1000).coerceAtLeast(0)
+        return "%d:%02d".format(seconds / 60, seconds % 60)
+    }
     Row(
-        Modifier.widthIn(min = 190.dp, max = 270.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Panel)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+        Modifier.widthIn(min = 220.dp, max = 285.dp).clip(RoundedCornerShape(18.dp))
+            .background(Panel).padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         IconButton(
@@ -1866,27 +1873,31 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                     runCatching { player?.pause() }
                     playing = false
                 } else if (player != null) {
-                    runCatching { player?.start() }
+                    runCatching {
+                        if (player?.isPlaying == false && durationMs > 0 && positionMs >= durationMs) player?.seekTo(0)
+                        player?.start()
+                    }
                     playing = true
                 } else {
                     scope.launch {
                         loading = true
                         error = ""
-                        val signed = withContext(Dispatchers.IO) {
-                            SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
-                        }
+                        val signed = withContext(Dispatchers.IO) { SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!) }
                         if (signed.success && !signed.value.isNullOrBlank()) {
                             runCatching {
                                 val mp = MediaPlayer()
                                 player = mp
                                 mp.setDataSource(signed.value)
                                 mp.setOnPreparedListener {
+                                    durationMs = it.duration.coerceAtLeast(0)
+                                    positionMs = 0
                                     loading = false
                                     playing = true
                                     it.start()
                                 }
                                 mp.setOnCompletionListener {
                                     playing = false
+                                    positionMs = durationMs
                                     runCatching { it.seekTo(0) }
                                 }
                                 mp.setOnErrorListener { failed, _, _ ->
@@ -1900,7 +1911,6 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                 mp.prepareAsync()
                             }.onFailure {
                                 loading = false
-                                playing = false
                                 error = "Ошибка аудио"
                                 runCatching { player?.release() }
                                 player = null
@@ -1913,16 +1923,28 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                 }
             }
         ) {
-            Text(if (loading) "…" else if (playing) "Ⅱ" else "▶", color = Cyan, fontSize = 21.sp)
+            Box(Modifier.size(42.dp).clip(CircleShape).background(Accent), contentAlignment = Alignment.Center) {
+                Text(if (loading) "…" else if (playing) "Ⅱ" else "▶", color = Color.White, fontSize = 18.sp)
+            }
         }
-        Column(Modifier.weight(1f)) {
-            Text("Голосовое сообщение", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            Text(
-                error.ifBlank { if (loading) "Загружаю…" else if (playing) "Воспроизводится" else message.attachmentName ?: "Нажми для прослушивания" },
-                color = if (error.isBlank()) Muted else Color(0xFFFF8888),
-                fontSize = 10.sp,
-                maxLines = 2
-            )
+        Column(Modifier.weight(1f).padding(start = 5.dp)) {
+            Text("Голосовое сообщение", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.fillMaxWidth().height(29.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                bars.forEachIndexed { index, height ->
+                    Box(
+                        Modifier.weight(1f).height(height.dp).clip(RoundedCornerShape(3.dp))
+                            .background(if (index.toFloat() / bars.size < progress) Cyan else Color(0xFF63728D))
+                    )
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    error.ifBlank { if (loading) "Загрузка…" else if (durationMs > 0) timeLabel(if (playing) positionMs else durationMs) else "0:00" },
+                    color = if (error.isBlank()) Muted else Color(0xFFFF8888), fontSize = 10.sp
+                )
+                Spacer(Modifier.weight(1f))
+                Text("NEXCHAT", color = Muted.copy(alpha = .7f), fontSize = 9.sp, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
