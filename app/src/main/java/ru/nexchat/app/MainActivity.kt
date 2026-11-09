@@ -351,6 +351,27 @@ private fun NexChatApp() {
         }
     }
 
+    LaunchedEffect(activeCallId, incomingCall, callAccepted, page) {
+        val active = session
+        val callId = activeCallId
+        val chatId = activeCallChatId
+        val peerId = activeCallPeerId
+        if (page == "call" && incomingCall && !callAccepted &&
+            active != null && callId != null && chatId != null && peerId != null
+        ) {
+            delay(40_000L)
+            if (page == "call" && activeCallId == callId && incomingCall && !callAccepted) {
+                callStatus = "Пропущенный вызов."
+                withContext(Dispatchers.IO) {
+                    SupabaseChat.sendCallSignal(active.accessToken, callId, chatId, userId, peerId, "missed")
+                    SupabaseChat.finishCallHistory(active.accessToken, callId, "missed", 0L)
+                }
+                delay(1200L)
+                if (activeCallId == callId) clearActiveCall()
+            }
+        }
+    }
+
     LaunchedEffect(activeCallId, callAccepted, page) {
         val active = session
         val callId = activeCallId
@@ -399,16 +420,17 @@ private fun NexChatApp() {
                 signals.value.orEmpty().forEach { signal ->
                     if (signal.id !in seen && signal.fromUserId != userId) {
                         seen.add(signal.id)
-                        if (signal.signalType in setOf("cancel", "reject", "busy", "hangup")) {
+                        if (signal.signalType in setOf("cancel", "reject", "busy", "hangup", "missed")) {
                             callStatus = when (signal.signalType) {
                                 "reject" -> "Собеседник отклонил звонок."
                                 "busy" -> "Собеседник занят."
                                 "cancel" -> "Звонок отменён."
+                                "missed" -> "Вызов не был принят."
                                 else -> "Собеседник завершил звонок."
                             }
                             val finalStatus = when (signal.signalType) {
                                 "reject" -> "rejected"
-                                "busy" -> "missed"
+                                "busy", "missed" -> "missed"
                                 "cancel" -> if (callWasConnected) "completed" else "missed"
                                 else -> if (callWasConnected) "completed" else "missed"
                             }
@@ -426,6 +448,22 @@ private fun NexChatApp() {
                             engine.handleSignal(signal.signalType, signal.payload)
                         }
                     }
+                }
+                if (!ended && !callWasConnected &&
+                    System.currentTimeMillis() - callStartedAtMillis.coerceAtLeast(0L) > 45_000L &&
+                    callStartedAtMillis > 0L
+                ) {
+                    callStatus = "Нет ответа. Звонок завершён."
+                    withContext(Dispatchers.IO) {
+                        SupabaseChat.sendCallSignal(
+                            active.accessToken, callId, chatId, userId, peerId,
+                            if (incomingCall) "missed" else "cancel"
+                        )
+                        SupabaseChat.finishCallHistory(active.accessToken, callId, "missed", 0L)
+                    }
+                    delay(1200)
+                    clearActiveCall()
+                    break
                 }
                 if (ended) {
                     delay(1200)
