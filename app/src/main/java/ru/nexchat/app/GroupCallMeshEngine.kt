@@ -1,6 +1,9 @@
 package ru.nexchat.app
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -47,6 +50,7 @@ class GroupCallMeshEngine(
     private var texture: SurfaceTextureHelper? = null
     private val peers = linkedMapOf<String, PeerState>()
     private var closed = false
+    private val callAudioRoute = CallAudioRoute(appContext)
     private var videoEnabled = false
 
     val eglContext get() = egl.eglBaseContext
@@ -55,6 +59,7 @@ class GroupCallMeshEngine(
         if (closed || factory != null) return
         videoEnabled = video
         try {
+            callAudioRoute.start()
             PeerConnectionFactory.initialize(
                 PeerConnectionFactory.InitializationOptions.builder(appContext)
                     .setEnableInternalTracer(false).createInitializationOptions()
@@ -216,6 +221,7 @@ class GroupCallMeshEngine(
     fun close() {
         if (closed) return
         closed = true
+        callAudioRoute.stop()
         peers.keys.toList().forEach(::removePeer)
         runCatching { camera?.stopCapture() }
         runCatching { camera?.dispose() }
