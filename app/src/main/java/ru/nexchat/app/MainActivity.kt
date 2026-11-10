@@ -913,31 +913,40 @@ private fun NexChatApp() {
                                     } else notice = signed.message
                                 }
                             },
-                            onVoiceReady = { voiceFile ->
+                            onVoiceReady = { voiceFile, onComplete ->
                                 scope.launch {
                                     notice = "Отправляю голосовое сообщение…"
-                                    val size = voiceFile.length()
-                                    if (size <= 0L || size > 50L * 1024 * 1024) {
-                                        notice = "Голосовое сообщение должно быть не больше 50 МБ."
-                                    } else {
-                                        val uploaded = withContext(Dispatchers.IO) {
-                                            SupabaseChat.uploadChatMedia(
-                                                active.accessToken, chat.id, userId,
-                                                voiceFile.inputStream(), size, voiceFile.name, "audio/mp4"
-                                            )
-                                        }
-                                        if (uploaded.success && uploaded.value != null) {
-                                            val sent = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, voiceFile.name, "audio/mp4", size)
+                                    val resultMessage = try {
+                                        val size = voiceFile.length()
+                                        if (size <= 0L || size > 50L * 1024 * 1024) {
+                                            "Голосовое сообщение должно быть не больше 50 МБ."
+                                        } else {
+                                            val uploaded = withContext(Dispatchers.IO) {
+                                                SupabaseChat.uploadChatMedia(
+                                                    active.accessToken, chat.id, userId,
+                                                    voiceFile.inputStream(), size, voiceFile.name, "audio/mp4"
+                                                )
                                             }
-                                            if (sent.success && sent.value != null) {
-                                                messages = (messages + sent.value).distinctBy { it.id }
-                                                    .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
-                                                notice = "Голосовое сообщение отправлено."
-                                            } else notice = sent.message
-                                        } else notice = uploaded.message
+                                            if (!uploaded.success || uploaded.value == null) {
+                                                uploaded.message.ifBlank { "Не удалось загрузить голосовое сообщение." }
+                                            } else {
+                                                val sent = withContext(Dispatchers.IO) {
+                                                    SupabaseChat.sendAttachment(active.accessToken, chat.id, userId, uploaded.value, voiceFile.name, "audio/mp4", size)
+                                                }
+                                                if (sent.success && sent.value != null) {
+                                                    messages = (messages + sent.value).distinctBy { it.id }
+                                                        .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
+                                                    "Голосовое сообщение отправлено."
+                                                } else sent.message.ifBlank { "Не удалось отправить голосовое сообщение." }
+                                            }
+                                        }
+                                    } catch (failure: Exception) {
+                                        failure.message?.takeIf { it.isNotBlank() } ?: "Не удалось отправить голосовое сообщение."
+                                    } finally {
+                                        withContext(Dispatchers.IO) { voiceFile.delete() }
                                     }
-                                    withContext(Dispatchers.IO) { voiceFile.delete() }
+                                    notice = resultMessage
+                                    onComplete(resultMessage)
                                 }
                             },
                             onAttach = { uri ->
@@ -1812,7 +1821,7 @@ private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String,
     draft: String, onDraft: (String) -> Unit, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
-    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File) -> Unit,
+    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -1906,7 +1915,7 @@ private fun ChatScreen(
         recordingFile = null
         if (stopped && finished != null && finished.exists() && finished.length() > 1024L) {
             recordNotice = "Отправляю голосовое сообщение…"
-            onVoiceReady(finished)
+            onVoiceReady(finished) { result -> recordNotice = result }
         } else {
             finished?.delete()
             recordNotice = "Не удалось завершить запись. Попробуй ещё раз."
@@ -2497,7 +2506,7 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-    var player by remember(message.id) { mutableStateOf<MediaPlayer?>(null) }
+    var player by remember(message.id) { mutableStateOf<androidx.media3.exoplayer.ExoPlayer?>(null) }
     var playing by remember(message.id) { mutableStateOf(false) }
     var loading by remember(message.id) { mutableStateOf(false) }
     var error by remember(message.id) { mutableStateOf("") }
@@ -2540,52 +2549,54 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                         playing = false
                     } else if (player != null) {
                         runCatching {
-                            if (player?.isPlaying == false && durationMs > 0 && positionMs >= durationMs) player?.seekTo(0)
-                            player?.start()
+                            if (durationMs > 0 && positionMs >= durationMs) player?.seekTo(0)
+                            player?.play()
+                        }.onFailure {
+                            error = "Не удалось запустить воспроизведение"
                         }
-                        playing = true
                     } else {
                         scope.launch {
                             loading = true
                             error = ""
-                            val audioUrl = signedAudioUrl ?: withContext(Dispatchers.IO) {
-                                SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
-                            }.value?.also { signedAudioUrl = it }
-                            if (!audioUrl.isNullOrBlank()) {
-                                runCatching {
-                                    val mp = MediaPlayer()
-                                    player = mp
-                                    mp.setDataSource(audioUrl)
-                                    mp.setOnPreparedListener {
-                                        durationMs = it.duration.coerceAtLeast(0)
-                                        positionMs = 0
+                            try {
+                                val audioUrl = signedAudioUrl ?: withContext(Dispatchers.IO) {
+                                    val signed = SupabaseChat.createChatMediaSignedUrl(accessToken, message.attachmentPath!!)
+                                    if (!signed.success) throw IllegalStateException(signed.message)
+                                    signed.value ?: throw IllegalStateException("Не удалось получить ссылку на аудио.")
+                                }.also { signedAudioUrl = it }
+                                val exo = androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+                                player = exo
+                                exo.addListener(object : androidx.media3.common.Player.Listener {
+                                    override fun onPlaybackStateChanged(state: Int) {
+                                        if (state == androidx.media3.common.Player.STATE_READY) {
+                                            durationMs = exo.duration.takeIf { it > 0L }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
+                                            loading = false
+                                        } else if (state == androidx.media3.common.Player.STATE_ENDED) {
+                                            playing = false
+                                            positionMs = durationMs
+                                            exo.seekTo(0)
+                                        }
+                                    }
+                                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                                        playing = isPlaying
+                                    }
+                                    override fun onPlayerError(playbackError: androidx.media3.common.PlaybackException) {
                                         loading = false
-                                        playing = true
-                                        it.start()
-                                    }
-                                    mp.setOnCompletionListener {
                                         playing = false
-                                        positionMs = durationMs
-                                        runCatching { it.seekTo(0) }
+                                        error = "Не удалось воспроизвести аудио: " + playbackError.errorCodeName
+                                        runCatching { exo.release() }
+                                        if (player === exo) player = null
                                     }
-                                    mp.setOnErrorListener { failed, _, _ ->
-                                        loading = false
-                                        playing = false
-                                        error = "Не удалось воспроизвести"
-                                        runCatching { failed.release() }
-                                        player = null
-                                        true
-                                    }
-                                    mp.prepareAsync()
-                                }.onFailure {
-                                    loading = false
-                                    error = "Ошибка аудио"
-                                    runCatching { player?.release() }
-                                    player = null
-                                }
-                            } else {
+                                })
+                                exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(audioUrl))
+                                exo.prepare()
+                                exo.playWhenReady = true
+                            } catch (failure: Exception) {
                                 loading = false
-                                error = "Не удалось получить аудио"
+                                playing = false
+                                error = failure.message?.takeIf { it.isNotBlank() } ?: "Не удалось загрузить аудио"
+                                runCatching { player?.release() }
+                                player = null
                             }
                         }
                     }
