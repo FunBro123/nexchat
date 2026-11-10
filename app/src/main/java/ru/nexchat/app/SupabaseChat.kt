@@ -995,7 +995,7 @@ object SupabaseChat {
         return try {
             val chat = URLEncoder.encode(chatId, "UTF-8")
             val user = URLEncoder.encode(currentUserId, "UTF-8")
-            val path = "/rest/v1/chat_members?select=user_id&chat_id=eq.$chat&user_id=neq.$user&order=created_at.asc"
+            val path = "/rest/v1/chat_members?select=user_id&chat_id=eq.$chat&user_id=neq.$user&order=joined_at.asc"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
