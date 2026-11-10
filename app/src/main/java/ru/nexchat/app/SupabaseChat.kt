@@ -319,7 +319,7 @@ object SupabaseChat {
                 else connection.setChunkedStreamingMode(256 * 1024)
                 input.use { source ->
                     connection.outputStream.use { target ->
-                        val buffer = ByteArray(64 * 1024)
+                        val buffer = ByteArray(256 * 1024)
                         var copied = 0L
                         while (true) {
                             val count = source.read(buffer)
