@@ -169,6 +169,7 @@ private fun NexChatApp() {
     var isRegister by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf("") }
+    var callNotice by remember { mutableStateOf("") }
     var session by remember { mutableStateOf<AuthSession?>(null) }
     var userId by remember { mutableStateOf("") }
     var chats by remember { mutableStateOf(emptyList<NexChat>()) }
@@ -262,8 +263,10 @@ private fun NexChatApp() {
     }
 
     fun startDirectCall(chat: NexChat, video: Boolean) {
+        callNotice = if (chat.isGroup) "Проверяем участников группового звонка…" else "Подготавливаем звонок…"
         val active = session
         if (active == null) {
+            callNotice = "Сначала войди в аккаунт."
             notice = "Сначала войди в аккаунт."
             return
         }
@@ -271,12 +274,16 @@ private fun NexChatApp() {
             scope.launch {
                 notice = "Подготавливаю групповой звонок…"
                 val peers = withContext(Dispatchers.IO) { SupabaseChat.findGroupCallPeers(active.accessToken, chat.id, userId) }
-                if (!peers.success) { notice = peers.message; return@launch }
+                if (!peers.success) { callNotice = peers.message.ifBlank { "Не удалось проверить участников группы." }; notice = callNotice; return@launch }
                 val participantIds = peers.value.orEmpty().distinct().take(4)
-                if (participantIds.isEmpty()) { notice = "В группе нет других участников для звонка."; return@launch }
+                if (participantIds.isEmpty()) {
+                    callNotice = "В этой группе пока нет других участников. Добавь хотя бы одного человека, чтобы начать групповой звонок."
+                    notice = callNotice
+                    return@launch
+                }
                 val newCallId = UUID.randomUUID().toString()
                 val created = withContext(Dispatchers.IO) { SupabaseChat.createGroupCall(active.accessToken, newCallId, chat.id, userId, if (video) "video" else "audio", participantIds) }
-                if (!created.success) { notice = created.message; return@launch }
+                if (!created.success) { callNotice = created.message.ifBlank { "Не удалось создать групповой звонок." }; notice = callNotice; return@launch }
                 var inviteError = ""
                 participantIds.forEach { peerId ->
                     val sent = withContext(Dispatchers.IO) { SupabaseChat.sendCallSignal(active.accessToken, newCallId, chat.id, userId, peerId, "group_invite", org.json.JSONObject().put("video", video).put("group", true).put("title", chat.title)) }
@@ -289,7 +296,7 @@ private fun NexChatApp() {
                 callWasConnected = false; callStartedAtMillis = 0L
                 callMicrophoneEnabled = true; callCameraEnabled = true
                 callStatus = if (inviteError.isBlank()) "Приглашаем участников…" else "Звонок создан, ошибка приглашения: $inviteError"
-                processedCallSignalIds.clear(); page = "call"; notice = ""
+                processedCallSignalIds.clear(); page = "call"; notice = ""; callNotice = ""
             }
             return
         }
@@ -299,7 +306,8 @@ private fun NexChatApp() {
                 SupabaseChat.findCallPeer(active.accessToken, chat.id, userId)
             }
             if (!peer.success || peer.value.isNullOrBlank()) {
-                notice = peer.message.ifBlank { "Не удалось найти собеседника." }
+                callNotice = peer.message.ifBlank { "Не удалось найти собеседника для звонка." }
+                notice = callNotice
             } else {
                 val newCallId = UUID.randomUUID().toString()
                 val saved = withContext(Dispatchers.IO) {
@@ -323,6 +331,7 @@ private fun NexChatApp() {
                 processedCallSignalIds.clear()
                 page = "call"
                 notice = ""
+                callNotice = ""
             }
         }
     }
@@ -869,6 +878,7 @@ private fun NexChatApp() {
                         ChatScreen(
                             chat = chat, messages = messages, callHistory = chatCallHistory,
                             currentUserId = userId, accessToken = active.accessToken,
+                            callNotice = callNotice,
                             draft = draft, onDraft = { draft = it }, sendingMessage = sendingMessage,
                             loadingOlderMessages = loadingOlderMessages,
                             noOlderMessages = noOlderMessages,
@@ -1833,7 +1843,7 @@ private fun VideoMessageRecorder(
 @Composable
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
-    currentUserId: String, accessToken: String,
+    currentUserId: String, accessToken: String, callNotice: String,
     draft: String, onDraft: (String) -> Unit, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
@@ -1993,6 +2003,15 @@ private fun ChatScreen(
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
+        if (callNotice.isNotBlank()) {
+            Text(
+                callNotice,
+                color = Color(0xFFFFD18A),
+                fontSize = 12.sp,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 9.dp)
+                    .clip(RoundedCornerShape(10.dp)).background(Color(0xFF302719)).padding(10.dp)
+            )
+        }
         Box(Modifier.weight(1f).fillMaxWidth()) {
         LazyColumn(
             state = messageListState,
