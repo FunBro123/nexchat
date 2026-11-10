@@ -2715,6 +2715,49 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                     if (!signed.success) throw IllegalStateException(signed.message)
                                     signed.value ?: throw IllegalStateException("Не удалось получить ссылку на аудио.")
                                 }.also { signedAudioUrl = it }
+
+                                // Cache the complete voice note before playback. Remote streaming can
+                                // remain in BUFFERING indefinitely on slow proxy connections.
+                                val localAudio = withContext(Dispatchers.IO) {
+                                    val cached = File(context.cacheDir, "voice_${message.id.hashCode()}.m4a")
+                                    if (cached.exists() && cached.length() > 0L) return@withContext cached
+                                    val temp = File(context.cacheDir, cached.name + ".part")
+                                    val connection = (java.net.URL(audioUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                        connectTimeout = 15000
+                                        readTimeout = 20000
+                                        requestMethod = "GET"
+                                        instanceFollowRedirects = true
+                                    }
+                                    try {
+                                        connection.connect()
+                                        val code = connection.responseCode
+                                        if (code !in 200..299) throw IllegalStateException("Сервер аудио ответил: HTTP $code")
+                                        if (connection.contentLengthLong > 50L * 1024 * 1024) throw IllegalStateException("Голосовое сообщение больше 50 МБ.")
+                                        connection.inputStream.use { input ->
+                                            temp.outputStream().buffered().use { output ->
+                                                val buffer = ByteArray(32 * 1024)
+                                                var total = 0L
+                                                while (true) {
+                                                    val count = input.read(buffer)
+                                                    if (count < 0) break
+                                                    total += count
+                                                    if (total > 50L * 1024 * 1024) throw IllegalStateException("Голосовое сообщение больше 50 МБ.")
+                                                    output.write(buffer, 0, count)
+                                                }
+                                            }
+                                        }
+                                        if (!temp.exists() || temp.length() == 0L) throw IllegalStateException("Сервер вернул пустое аудио.")
+                                        if (!temp.renameTo(cached)) {
+                                            temp.copyTo(cached, overwrite = true)
+                                            temp.delete()
+                                        }
+                                        cached
+                                    } finally {
+                                        connection.disconnect()
+                                        if (temp.exists()) temp.delete()
+                                    }
+                                }
+
                                 val exo = androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
                                 player = exo
                                 exo.addListener(object : androidx.media3.common.Player.Listener {
@@ -2739,7 +2782,7 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                         if (player === exo) player = null
                                     }
                                 })
-                                exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(audioUrl))
+                                exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(Uri.fromFile(localAudio)))
                                 exo.prepare()
                                 exo.playWhenReady = true
                             } catch (failure: Exception) {
