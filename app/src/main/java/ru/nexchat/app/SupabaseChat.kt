@@ -418,9 +418,9 @@ object SupabaseChat {
             ChatApiResult(true, NexMessage(
                 item.optString("id"), item.optString("chat_id"), item.optString("sender_id"),
                 item.optString("body"), item.optString("created_at"), item.optString("message_type"),
-                item.optString("attachment_path").takeIf { it.isNotBlank() },
-                item.optString("attachment_name").takeIf { it.isNotBlank() },
-                item.optString("attachment_mime").takeIf { it.isNotBlank() },
+                item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
+                item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
+                item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
                 item.optLong("attachment_size").takeIf { it > 0 }
             ))
         } catch (_: Exception) {
@@ -501,9 +501,9 @@ object SupabaseChat {
                 NexMessage(
                     item.optString("id"), item.optString("chat_id"), item.optString("sender_id"),
                     item.optString("body"), item.optString("created_at"), item.optString("message_type", "text"),
-                    item.optString("attachment_path").takeIf { it.isNotBlank() },
-                    item.optString("attachment_name").takeIf { it.isNotBlank() },
-                    item.optString("attachment_mime").takeIf { it.isNotBlank() },
+                    item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
+                    item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
+                    item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
                     item.optLong("attachment_size").takeIf { it > 0 }
                 )
             }
@@ -535,9 +535,9 @@ object SupabaseChat {
                 item.optString("id"), item.optString("chat_id"),
                 item.optString("sender_id"), item.optString("body"),
                 item.optString("created_at"), item.optString("message_type", "text"),
-                item.optString("attachment_path").takeIf { it.isNotBlank() },
-                item.optString("attachment_name").takeIf { it.isNotBlank() },
-                item.optString("attachment_mime").takeIf { it.isNotBlank() },
+                item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
+                item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
+                item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
                 item.optLong("attachment_size").takeIf { it > 0 }
             )
         }
