@@ -91,6 +91,7 @@ class GroupCallMeshEngine(
 
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack?.setEnabled(enabled) }
     fun setCameraEnabled(enabled: Boolean) { videoTrack?.setEnabled(enabled) }
+    fun setLoudspeakerEnabled(enabled: Boolean) { callAudioRoute.setLoudspeaker(enabled) }
 
     fun addPeer(peerId: String, createOffer: Boolean) {
         if (closed || peerId.isBlank() || peers.containsKey(peerId)) return
