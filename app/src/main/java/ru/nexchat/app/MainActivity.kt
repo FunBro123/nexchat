@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Videocam
@@ -1605,7 +1607,7 @@ private fun VideoMessageRecorder(
                 it.setSurfaceProvider(previewView.surfaceProvider)
             }
             val recorder = androidx.camera.video.Recorder.Builder()
-                .setQualitySelector(androidx.camera.video.QualitySelector.from(androidx.camera.video.Quality.HD))
+                .setQualitySelector(androidx.camera.video.QualitySelector.from(androidx.camera.video.Quality.SD))
                 .build()
             val capture = androidx.camera.video.VideoCapture.withOutput(recorder)
             val selector = if (frontCamera) androidx.camera.core.CameraSelector.DEFAULT_FRONT_CAMERA
@@ -1830,6 +1832,28 @@ private fun ChatScreen(
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recording by remember { mutableStateOf(false) }
     var recordNotice by remember { mutableStateOf("") }
+    var selectedDeleteMessageId by remember { mutableStateOf<String?>(null) }
+    val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var initialChatScrollDone by remember { mutableStateOf(false) }
+    val chatIsAtBottom by remember {
+        derivedStateOf {
+            val info = messageListState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()
+            info.totalItemsCount == 0 || (last != null && last.index >= info.totalItemsCount - 1 &&
+                last.offset + last.size >= info.viewportEndOffset - 48)
+        }
+    }
+    LaunchedEffect(messages.lastOrNull()?.id, messages.size, callHistory.size) {
+        val lastIndex = messageListState.layoutInfo.totalItemsCount - 1
+        if (lastIndex >= 0) {
+            if (!initialChatScrollDone) {
+                messageListState.scrollToItem(lastIndex)
+                initialChatScrollDone = true
+            } else if (chatIsAtBottom) {
+                messageListState.animateScrollToItem(lastIndex)
+            }
+        }
+    }
     var imagePreviewUrl by remember { mutableStateOf<String?>(null) }
     var imagePreviewName by remember { mutableStateOf("") }
     val callPermissionLauncher = rememberLauncherForActivityResult(
@@ -1940,7 +1964,13 @@ private fun ChatScreen(
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
-        LazyColumn(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        LazyColumn(
+            state = messageListState,
+            modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 12.dp)
+        ) {
             if (callHistory.isNotEmpty()) {
                 item { Text("История звонков", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                 items(callHistory, key = { "call-" + it.callId }) { call -> CallHistoryRow(call, currentUserId) }
@@ -1963,7 +1993,14 @@ private fun ChatScreen(
                 }
             }
             items(messages, key = { it.id }) { message ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.fillMaxWidth().combinedClickable(
+                        onClick = { if (selectedDeleteMessageId == message.id) selectedDeleteMessageId = null },
+                        onLongClick = { if (message.senderId == currentUserId) selectedDeleteMessageId = message.id }
+                    ),
+                    horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     if (isAudioAttachment(message) && !message.attachmentPath.isNullOrBlank()) {
                         AudioMessageBubble(message, accessToken)
                     } else if (message.messageType == "video" && !message.attachmentPath.isNullOrBlank()) {
@@ -2002,13 +2039,33 @@ private fun ChatScreen(
                                 .padding(13.dp)
                         )
                     }
-                    if (message.senderId == currentUserId) {
-                        TextButton(onClick = { onDeleteMessage(message) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) {
+                    if (message.senderId == currentUserId && selectedDeleteMessageId == message.id) {
+                        TextButton(
+                            onClick = {
+                                selectedDeleteMessageId = null
+                                onDeleteMessage(message)
+                            },
+                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
                             Text("Удалить", color = Color(0xFFFF9292), fontSize = 10.sp)
                         }
                     }
                 }
             }
+        }
+        if (!chatIsAtBottom && initialChatScrollDone) {
+            androidx.compose.material3.SmallFloatingActionButton(
+                onClick = {
+                    val lastIndex = messageListState.layoutInfo.totalItemsCount - 1
+                    if (lastIndex >= 0) scope.launch { messageListState.animateScrollToItem(lastIndex) }
+                },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 18.dp),
+                containerColor = Accent,
+                contentColor = Color.White
+            ) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Прокрутить вниз")
+            }
+        }
         }
         if (!imagePreviewUrl.isNullOrBlank()) {
             androidx.compose.ui.window.Dialog(onDismissRequest = { imagePreviewUrl = null }) {
