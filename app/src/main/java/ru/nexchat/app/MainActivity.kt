@@ -950,6 +950,11 @@ private fun NexChatApp() {
                                     }
                                     notice = resultMessage
                                     onComplete(resultMessage)
+                                    if (resultMessage.endsWith("отправлено.")) {
+                                        delay(2500)
+                                        if (notice == resultMessage) notice = ""
+                                        onComplete("")
+                                    }
                                 }
                             },
                             onAttach = { uri ->
@@ -1002,6 +1007,10 @@ private fun NexChatApp() {
                                                 if (sent.success && sent.value != null) {
                                                     messages = (messages + sent.value).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
                                                     notice = if (uploadMime.startsWith("video/")) "Видео отправлено." else "Вложение отправлено."
+                                                if (uploadMime.startsWith("video/")) {
+                                                    delay(2500)
+                                                    if (notice == "Видео отправлено.") notice = ""
+                                                }
                                                 } else notice = sent.message
                                             } else notice = uploaded.message
                                         }
@@ -2128,7 +2137,7 @@ private fun ChatScreen(
             onClose = { showVideoRecorder = false },
             onRecorded = { uri ->
                 showVideoRecorder = false
-                recordNotice = "Подготавливаю видеосообщение…"
+                recordNotice = ""
                 onAttach(uri)
             }
         )
