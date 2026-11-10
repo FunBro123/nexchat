@@ -45,6 +45,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1844,14 +1845,22 @@ private fun ChatScreen(
         }
     }
     LaunchedEffect(messages.lastOrNull()?.id, messages.size, callHistory.size) {
-        val lastIndex = messageListState.layoutInfo.totalItemsCount - 1
-        if (lastIndex >= 0) {
+        val shouldStickToBottom = !initialChatScrollDone || chatIsAtBottom
+        val expectedItems = messages.size + callHistory.size + 1 + if (callHistory.isNotEmpty()) 1 else 0
+        val itemCount = kotlinx.coroutines.flow.snapshotFlow {
+            messageListState.layoutInfo.totalItemsCount
+        }.first { it >= expectedItems }
+        val lastIndex = itemCount - 1
+        if (lastIndex >= 0 && shouldStickToBottom) {
             if (!initialChatScrollDone) {
                 messageListState.scrollToItem(lastIndex)
                 initialChatScrollDone = true
-            } else if (chatIsAtBottom) {
+            } else {
                 messageListState.animateScrollToItem(lastIndex)
             }
+        } else if (!initialChatScrollDone && itemCount > 0) {
+            messageListState.scrollToItem(lastIndex)
+            initialChatScrollDone = true
         }
     }
     var imagePreviewUrl by remember { mutableStateOf<String?>(null) }
