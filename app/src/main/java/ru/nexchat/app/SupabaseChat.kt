@@ -50,6 +50,12 @@ data class NexMessage(
 data class ChatApiResult<T>(val success: Boolean, val value: T? = null, val message: String = "")
 
 object SupabaseChat {
+    // JSONObject.optString() can turn JSON null into the literal string "null".
+    // Keep nullable database fields genuinely empty throughout the UI.
+    private fun JSONObject.safeString(key: String, fallback: String = ""): String {
+        if (isNull(key)) return fallback
+        return optString(key, fallback).takeUnless { it.equals("null", ignoreCase = true) } ?: fallback
+    }
     private fun request(
         method: String,
         path: String,
@@ -163,7 +169,11 @@ object SupabaseChat {
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
                 ?: return ChatApiResult(false, message = "Профиль ещё не создан.")
-            ChatApiResult(true, NexProfile(item.optString("username"), item.optString("display_name"), item.optString("avatar_path").takeIf { it.isNotBlank() }))
+            ChatApiResult(true, NexProfile(
+                item.safeString("username"),
+                item.safeString("display_name").ifBlank { item.safeString("username") },
+                item.safeString("avatar_path").takeIf { it.isNotBlank() }
+            ))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось загрузить профиль.")
         }
@@ -185,7 +195,11 @@ object SupabaseChat {
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
                 ?: return ChatApiResult(false, message = "Сервер не подтвердил сохранение профиля.")
-            ChatApiResult(true, NexProfile(item.optString("username"), item.optString("display_name"), item.optString("avatar_path").takeIf { it.isNotBlank() }))
+            ChatApiResult(true, NexProfile(
+                item.safeString("username"),
+                item.safeString("display_name").ifBlank { item.safeString("username") },
+                item.safeString("avatar_path").takeIf { it.isNotBlank() }
+            ))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось сохранить профиль. Проверь интернет.")
         }
@@ -193,17 +207,19 @@ object SupabaseChat {
 
     fun findUsers(accessToken: String, query: String): ChatApiResult<List<NexSearchUser>> {
         return try {
-            val safe = URLEncoder.encode(query.trim(), "UTF-8")
+            val normalizedQuery = query.trim().removePrefix("@").trim()
+            if (normalizedQuery.isBlank()) return ChatApiResult(true, emptyList())
+            val safe = URLEncoder.encode(normalizedQuery, "UTF-8")
             val path = "/rest/v1/profiles?select=username,display_name,avatar_path&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=100"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
             val users = (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
-                val username = item.optString("username").takeIf { it.isNotBlank() }
+                val username = item.safeString("username").takeIf { it.isNotBlank() && it.length <= 32 }
                     ?: return@mapNotNull null
-                val displayName = item.optString("display_name").ifBlank { username }
-                val avatarPath = item.optString("avatar_path").takeIf { it.isNotBlank() }
+                val displayName = item.safeString("display_name").ifBlank { username }
+                val avatarPath = item.safeString("avatar_path").takeIf { it.isNotBlank() }
                 val avatarUrl = avatarPath?.let { createAvatarSignedUrl(accessToken, it).value }
                 NexSearchUser(username, displayName, avatarUrl)
             }
@@ -214,7 +230,9 @@ object SupabaseChat {
     }
     fun createDirectChat(accessToken: String, username: String): ChatApiResult<String> {
         return try {
-        val body = JSONObject().put("p_username", username.trim()).toString()
+        val normalizedUsername = username.trim().removePrefix("@").trim()
+        if (normalizedUsername.isBlank()) return ChatApiResult(false, message = "Введи ник пользователя.")
+        val body = JSONObject().put("p_username", normalizedUsername).toString()
         val (code, raw) = request("POST", "/rest/v1/rpc/create_direct_chat", accessToken, body)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val id = runCatching { JSONArray(raw).optString(0) }.getOrNull()
@@ -441,9 +459,11 @@ object SupabaseChat {
             if (chatId.isBlank()) return@mapNotNull null
             NexChat(
                 id = chatId,
-                title = chat.optString("title").ifBlank { "Личная переписка" },
+                title = chat.safeString("title").ifBlank {
+                    if (chat.optBoolean("is_group")) "Группа" else "Личная переписка"
+                },
                 isGroup = chat.optBoolean("is_group"),
-                updatedAt = chat.optString("last_message_at").ifBlank { chat.optString("created_at") }
+                updatedAt = chat.safeString("last_message_at").ifBlank { chat.safeString("created_at") }
             )
         }.distinctBy { it.id }.sortedByDescending { it.updatedAt }
         // Resolve private avatars for direct-chat peers in two batched queries.
@@ -465,20 +485,35 @@ object SupabaseChat {
         if (peerIds.isEmpty()) return ChatApiResult(true, chats)
         val peerParam = peerIds.joinToString(",") { it }
         val (profilesCode, profilesRaw) = request(
-            "GET", "/rest/v1/profiles?select=id,avatar_path&id=in.($peerParam)", accessToken
+            "GET", "/rest/v1/profiles?select=id,username,display_name,avatar_path&id=in.($peerParam)", accessToken
         )
         if (profilesCode !in 200..299) return ChatApiResult(true, chats)
         val profiles = JSONArray(profilesRaw)
         val avatarByUser = (0 until profiles.length()).mapNotNull { i ->
             val item = profiles.optJSONObject(i) ?: return@mapNotNull null
-            val peerId = item.optString("id")
-            val path = item.optString("avatar_path").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-            val signed = createAvatarSignedUrl(accessToken, path)
-            if (peerId.isBlank() || !signed.success || signed.value.isNullOrBlank()) null
-            else peerId to signed.value
+            val peerId = item.safeString("id")
+            val path = item.safeString("avatar_path").takeIf { it.isNotBlank() }
+            if (peerId.isBlank()) return@mapNotNull null
+            val signedUrl = path?.let { createAvatarSignedUrl(accessToken, it).value }
+            peerId to (signedUrl ?: "")
+        }.toMap()
+        val profileByUser = (0 until profiles.length()).mapNotNull { i ->
+            val item = profiles.optJSONObject(i) ?: return@mapNotNull null
+            val peerId = item.safeString("id")
+            if (peerId.isBlank()) null else peerId to item.safeString("display_name")
+                .ifBlank { item.safeString("username") }
         }.toMap()
         val withAvatars = chats.map { chat ->
-            chat.copy(avatarUrl = peerByChat[chat.id]?.let { avatarByUser[it] })
+            val peerId = peerByChat[chat.id]
+            val resolvedTitle = if (!chat.isGroup && peerId != null) {
+                profileByUser[peerId]?.takeIf { it.isNotBlank() } ?: chat.title
+            } else chat.title
+            chat.copy(
+                title = resolvedTitle.takeUnless { it.equals("null", ignoreCase = true) }
+                    ?.ifBlank { if (chat.isGroup) "Группа" else "Личная переписка" }
+                    ?: if (chat.isGroup) "Группа" else "Личная переписка",
+                avatarUrl = peerId?.let { avatarByUser[it]?.takeIf(String::isNotBlank) }
+            )
         }
         ChatApiResult(true, withAvatars)
     } catch (_: Exception) {
