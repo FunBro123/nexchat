@@ -1847,7 +1847,7 @@ private fun ChatScreen(
     LaunchedEffect(messages.lastOrNull()?.id, messages.size, callHistory.size) {
         val shouldStickToBottom = !initialChatScrollDone || chatIsAtBottom
         val expectedItems = messages.size + callHistory.size + 1 + if (callHistory.isNotEmpty()) 1 else 0
-        val itemCount = kotlinx.coroutines.flow.snapshotFlow {
+        val itemCount = snapshotFlow {
             messageListState.layoutInfo.totalItemsCount
         }.first { it >= expectedItems }
         val lastIndex = itemCount - 1
