@@ -1,6 +1,4 @@
 {
   "runtime": "node_web",
-  "port": 3000,
-  "startCommand": "node server.js",
-  "idle_timeout_s": 20
+  "startCommand": "node server.js"
 }
