@@ -1750,35 +1750,37 @@ private fun VideoMessageRecorder(
                         factory = { previewView },
                         modifier = Modifier.fillMaxSize().clip(CircleShape)
                     )
+                    IconButton(
+                        onClick = { if (!recording) frontCamera = !frontCamera },
+                        enabled = !recording && cameraError.isEmpty(),
+                        modifier = Modifier.align(Alignment.TopEnd)
+                            .padding(8.dp).background(Color(0x88000000), CircleShape)
+                    ) {
+                        Text("↻", color = Color.White, fontSize = 25.sp)
+                    }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                IconButton(onClick = { if (!recording) frontCamera = !frontCamera },
-                    enabled = !recording && cameraError.isEmpty()) {
-                    Text("↻", color = Color.White, fontSize = 27.sp)
-                }
-            }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+
                 if (recording) {
-                    Text(if (locked) "Запись продолжается · нажми стоп" else "● ИДЁТ ЗАПИСЬ · проведи вверх, чтобы закрепить",
-                        color = Color(0xFFFF7777), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        if (locked) "● ИДЁТ ЗАПИСЬ · нажми стоп"
+                        else "● ИДЁТ ЗАПИСЬ · удерживай кнопку",
+                        color = Color(0xFFFF7777), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 10.dp)
+                    )
                 } else {
-                    Text("Удерживай кнопку для записи · проведи вверх, чтобы продолжить без удержания",
-                        color = Color.White, fontSize = 11.sp)
+                    Text("Готово к записи", color = Color.White.copy(alpha = 0.75f),
+                        fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
                 }
                 if (cameraError.isNotBlank()) {
                     Text(cameraError, color = Color(0xFFFFAAAA), fontSize = 11.sp,
-                        modifier = Modifier.padding(top = 8.dp))
+                        modifier = Modifier.padding(top = 6.dp))
                 }
-                Text(
-                    "Разведи два пальца — приблизить · сведи — отдалить",
-                    color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp
-                )
-                Spacer(Modifier.height(18.dp))
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceEvenly) {
+
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
                     Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
                         if (recording && locked) {
                             IconButton(onClick = { stopRecording() }) {
@@ -1818,7 +1820,7 @@ private fun VideoMessageRecorder(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(if (recording) "●" else "●", color = Color.White, fontSize = 32.sp)
+                        Text("●", color = Color.White, fontSize = 32.sp)
                     }
                     Box(Modifier.size(54.dp), contentAlignment = Alignment.Center) {
                         if (recording && locked) {
@@ -1830,10 +1832,17 @@ private fun VideoMessageRecorder(
                     }
                 }
                 if (recording && locked) {
-                    TextButton(onClick = { stopRecording() }, modifier = Modifier.padding(top = 8.dp)) {
+                    TextButton(onClick = { stopRecording() }, modifier = Modifier.padding(top = 4.dp)) {
                         Text("Завершить и отправить", color = Color.White)
                     }
                 }
+
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Удерживай красную кнопку для записи. Проведи вверх, чтобы закрепить запись и отпустить кнопку. Разведи два пальца, чтобы приблизить изображение.",
+                    color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp,
+                    textAlign = TextAlign.Center, lineHeight = 14.sp
+                )
             }
         }
     }
