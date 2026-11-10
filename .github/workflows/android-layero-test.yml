@@ -54,6 +54,25 @@ jobs:
           NEXCHAT_TURN_CREDENTIAL: ${{ secrets.NEXCHAT_TURN_CREDENTIAL }}
         run: gradle assembleDebug
 
+      - name: Verify APK structure, signature and device ABIs
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          echo "APK size:"
+          stat -c '%s bytes' "$APK"
+          echo "ZIP integrity:"
+          unzip -t "$APK" | tail -n 2
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)"
+          echo "APK alignment:"
+          "$BUILD_TOOLS/zipalign" -c -v 4 "$APK"
+          echo "APK signature:"
+          "$BUILD_TOOLS/apksigner" verify --verbose --print-certs "$APK"
+          echo "Native ABIs:"
+          unzip -Z1 "$APK" | grep '^lib/[^/]*/' | cut -d/ -f2 | sort -u
+          echo "Package metadata:"
+          "$BUILD_TOOLS/aapt" dump badging "$APK" | head -n 5
+
       - name: Publish separate Layero test prerelease
         uses: softprops/action-gh-release@v2
         with:
