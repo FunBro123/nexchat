@@ -6,7 +6,7 @@ on:
     branches: [ "main" ]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: nexchat-android-build-${{ github.ref }}
@@ -52,32 +52,28 @@ jobs:
           NEXCHAT_TURN_USERNAME: ${{ secrets.NEXCHAT_TURN_USERNAME }}
           NEXCHAT_TURN_CREDENTIAL: ${{ secrets.NEXCHAT_TURN_CREDENTIAL }}
         run: gradle assembleDebug
-      - name: Upload APK to Supabase Storage
+      - name: Publish APK to GitHub Releases
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          test -n "${SUPABASE_URL:-}"
-          test -n "${SUPABASE_SERVICE_ROLE_KEY:-}" || {
-            echo "::error::Add SUPABASE_SERVICE_ROLE_KEY to GitHub Actions secrets."
-            exit 1
-          }
-          curl --fail-with-body --silent --show-error --retry 3 --retry-all-errors \
-            --request POST "${SUPABASE_URL}/storage/v1/object/nexchat-apk/latest.apk" \
-            --header "Authorization: Bearer ${SUPABASE_SERVICE_ROLE_KEY}" \
-            --header "apikey: ${SUPABASE_SERVICE_ROLE_KEY}" \
-            --header "Content-Type: application/vnd.android.package-archive" \
-            --header "x-upsert: true" \
-            --data-binary "@${APK}"
-          DOWNLOAD_URL="${SUPABASE_URL}/storage/v1/object/public/nexchat-apk/latest.apk"
+
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest "$APK" \
+              --title "NEXCHAT — последняя сборка" \
+              --notes "Автоматическая сборка NEXCHAT. Файл APK обновляется при каждой успешной сборке."
+          else
+            gh release upload latest "$APK" --clobber
+          fi
+
+          DOWNLOAD_URL="https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/app-debug.apk"
           {
             echo "## NEXCHAT APK"
             echo ""
-            echo "[Скачать APK](${DOWNLOAD_URL})"
+            echo "[Скачать последнюю версию APK]($DOWNLOAD_URL)"
             echo ""
-            echo "Файл: `latest.apk`"
+            echo "Релиз: [NEXCHAT latest](https://github.com/${GITHUB_REPOSITORY}/releases/tag/latest)"
           } >> "$GITHUB_STEP_SUMMARY"
-          echo "APK uploaded to Supabase Storage."
+          echo "APK published to GitHub Releases."
