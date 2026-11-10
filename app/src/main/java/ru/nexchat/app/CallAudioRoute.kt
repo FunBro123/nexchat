@@ -6,8 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 
 /**
- * Routes NEXCHAT calls to the loudspeaker and restores the previous audio
- * mode when the call ends. Android still arbitrates camera/microphone access.
+ * Uses the phone earpiece by default; lets the user switch to speakerphone. Android still arbitrates camera/microphone access.
  */
 internal class CallAudioRoute(context: Context) {
     private val audioManager = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
@@ -15,6 +14,7 @@ internal class CallAudioRoute(context: Context) {
     private var previousSpeaker = false
     private var focusRequest: AudioFocusRequest? = null
     private var active = false
+    private var loudspeaker = false
 
     fun start() {
         if (active) return
@@ -33,7 +33,12 @@ internal class CallAudioRoute(context: Context) {
         focusRequest = request
         audioManager.requestAudioFocus(request)
         audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
-        audioManager.isSpeakerphoneOn = true
+        audioManager.isSpeakerphoneOn = loudspeaker
+    }
+
+    fun setLoudspeaker(enabled: Boolean) {
+        loudspeaker = enabled
+        if (active) audioManager.isSpeakerphoneOn = enabled
     }
 
     fun stop() {
