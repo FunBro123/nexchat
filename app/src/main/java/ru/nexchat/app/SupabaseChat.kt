@@ -741,7 +741,7 @@ object SupabaseChat {
     fun loadCommunityChannels(accessToken: String, communityId: String): ChatApiResult<List<NexCommunityChannel>> {
         return try {
             val id = URLEncoder.encode(communityId, "UTF-8")
-            val (code, raw) = request("GET", "/rest/v1/community_channels?select=id,community_id,name,description,is_announcement,created_by,created_at&community_id=eq.$id&order=created_at.asc", accessToken)
+            val (code, raw) = request("GET", "/rest/v1/community_channels?select=id,community_id,name,description,is_announcement,created_by,created_at&community_id=eq.$id&order=joined_at.asc", accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
             val rows = (0 until array.length()).mapNotNull { i ->
