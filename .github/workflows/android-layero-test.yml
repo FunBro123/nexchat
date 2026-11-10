@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: nexchat-layero-test
@@ -54,10 +54,11 @@ jobs:
           NEXCHAT_TURN_CREDENTIAL: ${{ secrets.NEXCHAT_TURN_CREDENTIAL }}
         run: gradle assembleDebug
 
-      - name: Upload test APK (does not replace latest release)
-        uses: actions/upload-artifact@v4
+      - name: Publish separate Layero test prerelease
+        uses: softprops/action-gh-release@v2
         with:
-          name: NEXCHAT-Layero-test
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 14
+          tag_name: layero-test-${{ github.run_number }}
+          name: NEXCHAT Layero test #${{ github.run_number }}
+          prerelease: true
+          generate_release_notes: false
+          files: app/build/outputs/apk/debug/app-debug.apk
