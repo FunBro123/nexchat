@@ -1,6 +1,9 @@
 package ru.nexchat.app
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
 import org.json.JSONObject
 import org.webrtc.AudioSource
 import org.webrtc.AudioTrack
@@ -41,6 +44,7 @@ class NexRtcEngine(
     private var textureHelper: SurfaceTextureHelper? = null
     private var remoteVideo: VideoTrack? = null
     private var closed = false
+    private val callAudioRoute = CallAudioRoute(appContext)
     private var videoEnabled = false
     private var remoteDescriptionSet = false
     private val pendingIce = mutableListOf<IceCandidate>()
@@ -62,6 +66,7 @@ class NexRtcEngine(
         if (closed || peer != null) return
         videoEnabled = video
         try {
+            callAudioRoute.start()
             val init = PeerConnectionFactory.InitializationOptions.builder(appContext)
                 .setEnableInternalTracer(false)
                 .createInitializationOptions()
@@ -243,6 +248,7 @@ class NexRtcEngine(
         override fun onAddStream(stream: org.webrtc.MediaStream?) {
             val track = stream?.videoTracks?.firstOrNull()
             if (track != null) {
+                track.setEnabled(true)
                 remoteVideo = track
                 onRemoteVideo(track)
             }
@@ -265,6 +271,7 @@ class NexRtcEngine(
     fun close() {
         if (closed) return
         closed = true
+        callAudioRoute.stop()
         onRemoteVideo(null)
         pendingIce.clear()
         runCatching { cameraCapturer?.stopCapture() }
