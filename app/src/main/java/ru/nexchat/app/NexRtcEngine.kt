@@ -62,6 +62,10 @@ class NexRtcEngine(
         if (enabled) onState("Камера включена") else onState("Камера выключена")
     }
 
+    fun setLoudspeakerEnabled(enabled: Boolean) {
+        callAudioRoute.setLoudspeaker(enabled)
+    }
+
     fun start(video: Boolean) {
         if (closed || peer != null) return
         videoEnabled = video
