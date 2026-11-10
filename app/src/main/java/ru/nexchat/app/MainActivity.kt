@@ -1819,6 +1819,7 @@ private fun VideoMessageRecorder(
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
