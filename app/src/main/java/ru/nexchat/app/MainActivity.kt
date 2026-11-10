@@ -1692,10 +1692,22 @@ private fun VideoMessageRecorder(
             decorFitsSystemWindows = false
         )
     ) {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color(0x66050A14)), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = 350.dp).fillMaxWidth(0.92f)
+                    .clip(RoundedCornerShape(30.dp)).background(Color(0xFF101827))
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Видеосообщение", color = Color.White, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f))
+                    IconButton(onClick = onClose, enabled = !recording) {
+                        Icon(Icons.Default.ArrowBack, "Закрыть камеру", tint = Color.White)
+                    }
+                }
                 Box(
-                    Modifier.size(280.dp).clip(CircleShape).background(Color(0xFF101827))
+                    Modifier.size(244.dp).clip(CircleShape).background(Color(0xFF101827))
                         .pointerInput(cameraControl, maxZoomRatio) {
                             var currentZoom = zoomRatio
                             awaitEachGesture {
@@ -1730,24 +1742,13 @@ private fun VideoMessageRecorder(
                     )
                 }
             }
-            Row(
-                Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 14.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onClose, enabled = !recording) {
-                    Icon(Icons.Default.ArrowBack, "Закрыть камеру", tint = Color.White)
-                }
-                Text("Видеосообщение", color = Color.White, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 IconButton(onClick = { if (!recording) frontCamera = !frontCamera },
                     enabled = !recording && cameraError.isEmpty()) {
                     Text("↻", color = Color.White, fontSize = 27.sp)
                 }
             }
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xDD000000))))
-                    .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 22.dp),
+            Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 if (recording) {
@@ -1844,6 +1845,14 @@ private fun ChatScreen(
     var recordingFile by remember { mutableStateOf<File?>(null) }
     var recording by remember { mutableStateOf(false) }
     var recordNotice by remember { mutableStateOf("") }
+    var voiceAmplitude by remember { mutableIntStateOf(0) }
+    LaunchedEffect(recording) {
+        while (recording) {
+            voiceAmplitude = runCatching { recorder?.maxAmplitude ?: 0 }.getOrDefault(0).coerceIn(0, 32767)
+            delay(75)
+        }
+        voiceAmplitude = 0
+    }
     var selectedDeleteMessageId by remember { mutableStateOf<String?>(null) }
     val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var initialChatScrollDone by remember { mutableStateOf(false) }
@@ -2108,6 +2117,25 @@ private fun ChatScreen(
                             .clip(RoundedCornerShape(12.dp))
                     )
                 }
+            }
+        }
+        if (recording) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 5.dp)
+                    .height(38.dp).clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF182338)).padding(horizontal = 10.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("●", color = Color(0xFFFF6577), fontSize = 10.sp)
+                repeat(36) { index ->
+                    val seed = ((index * 17 + voiceAmplitude / 180 + 11) % 23)
+                    val level = (voiceAmplitude / 1050f).coerceIn(0f, 1f)
+                    val height = (5f + seed * 0.55f * (0.22f + level)).coerceIn(5f, 20f)
+                    Box(Modifier.weight(1f).height(height.dp).clip(RoundedCornerShape(3.dp))
+                        .background(if (index < 18) Cyan else Accent))
+                }
+                Text("LIVE", color = Muted, fontSize = 8.sp, fontWeight = FontWeight.Bold)
             }
         }
         if (recordNotice.isNotBlank()) Text(recordNotice, color = if (recording) Color(0xFFFFC477) else Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
