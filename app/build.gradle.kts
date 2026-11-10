@@ -18,7 +18,6 @@ android {
         applicationId = "ru.nexchat.app"
         minSdk = 26
         targetSdk = 35
-        ndk { abiFilters += listOf("arm64-v8a") }
         versionCode = 2
         versionName = "0.2.0"
         buildConfigField("String", "SUPABASE_URL", buildConfigString(supabaseUrl))
