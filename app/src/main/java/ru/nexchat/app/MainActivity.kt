@@ -1001,7 +1001,7 @@ private fun NexChatApp() {
                                                 }
                                                 if (sent.success && sent.value != null) {
                                                     messages = (messages + sent.value).distinctBy { it.id }.sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
-                                                    notice = if (uploadMime.startsWith("video/")) "Оптимизированное видео отправлено." else "Вложение отправлено."
+                                                    notice = if (uploadMime.startsWith("video/")) "Видео отправлено." else "Вложение отправлено."
                                                 } else notice = sent.message
                                             } else notice = uploaded.message
                                         }
@@ -1845,7 +1845,8 @@ private fun ChatScreen(
         }
     }
     LaunchedEffect(messages.lastOrNull()?.id, messages.size, callHistory.size) {
-        val shouldStickToBottom = !initialChatScrollDone || chatIsAtBottom
+        val lastMessageIsMine = messages.lastOrNull()?.senderId == currentUserId
+        val shouldStickToBottom = !initialChatScrollDone || chatIsAtBottom || lastMessageIsMine
         val expectedItems = messages.size + callHistory.size + 1 + if (callHistory.isNotEmpty()) 1 else 0
         val itemCount = snapshotFlow {
             messageListState.layoutInfo.totalItemsCount
