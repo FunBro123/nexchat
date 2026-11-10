@@ -2522,7 +2522,7 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
 
     LaunchedEffect(playing, player) {
         while (playing && player != null) {
-            positionMs = runCatching { player?.currentPosition ?: 0 }.getOrDefault(0)
+            positionMs = runCatching { player?.currentPosition?.toInt() ?: 0 }.getOrDefault(0)
             delay(180)
         }
     }
@@ -2614,7 +2614,7 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                             if (durationMs > 0 && player != null) {
                                 val fraction = (tap.x / size.width.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f)
                                 val target = (durationMs * fraction).toInt()
-                                runCatching { player?.seekTo(target) }
+                                runCatching { player?.seekTo(target.toLong()) }
                                 positionMs = target
                             }
                         }
