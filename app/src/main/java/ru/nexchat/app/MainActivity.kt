@@ -1841,7 +1841,7 @@ private fun VideoMessageRecorder(
                 Text(
                     "Удерживай красную кнопку для записи. Проведи вверх, чтобы закрепить запись и отпустить кнопку. Разведи два пальца, чтобы приблизить изображение.",
                     color = Color.White.copy(alpha = 0.78f), fontSize = 10.sp,
-                    textAlign = TextAlign.Center, lineHeight = 14.sp
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 14.sp
                 )
             }
         }
