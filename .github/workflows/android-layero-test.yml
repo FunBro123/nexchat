@@ -1,0 +1,63 @@
+name: Build NEXCHAT Layero test APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexchat-layero-test
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Download bundled Russian speech model
+        run: |
+          set -euo pipefail
+          MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-small-zipformer-ru-2024-09-18.tar.bz2"
+          mkdir -p /tmp/nexchat-asr-model app/src/main/assets/asr-model
+          curl -fL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 "$MODEL_URL" -o /tmp/nexchat-asr-model/model.tar.bz2
+          tar -xjf /tmp/nexchat-asr-model/model.tar.bz2 -C /tmp/nexchat-asr-model
+          MODEL_DIR="$(dirname "$(find /tmp/nexchat-asr-model -type f -name encoder.int8.onnx -print -quit)")"
+          test -s "$MODEL_DIR/encoder.int8.onnx"
+          for name in encoder.int8.onnx decoder.onnx joiner.int8.onnx tokens.txt; do
+            test -s "$MODEL_DIR/$name"
+            cp "$MODEL_DIR/$name" app/src/main/assets/asr-model/
+          done
+          if [ -s "$MODEL_DIR/LICENSE" ]; then
+            cp "$MODEL_DIR/LICENSE" app/src/main/assets/asr-model/LICENSE
+          fi
+
+      - name: Build test APK through Layero proxy
+        env:
+          SUPABASE_URL: https://nexchat-main.layero.app
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+          NEXCHAT_TURN_URLS: ${{ secrets.NEXCHAT_TURN_URLS }}
+          NEXCHAT_TURN_USERNAME: ${{ secrets.NEXCHAT_TURN_USERNAME }}
+          NEXCHAT_TURN_CREDENTIAL: ${{ secrets.NEXCHAT_TURN_CREDENTIAL }}
+        run: gradle assembleDebug
+
+      - name: Upload test APK (does not replace latest release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXCHAT-Layero-test
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
