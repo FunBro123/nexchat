@@ -1963,13 +1963,12 @@ private fun ChatScreen(
                 Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
                 Text(if (chat.isGroup) "Групповой чат" else "Сообщения синхронизируются с сервером", color = Green, fontSize = 10.sp)
             }
-            if (!chat.isGroup) {
-                IconButton(onClick = { requestCall(false) }, enabled = !recording) {
-                    Icon(Icons.Default.Call, "Аудиозвонок", tint = Cyan)
-                }
-                IconButton(onClick = { requestCall(true) }, enabled = !recording) {
-                    Icon(Icons.Default.Videocam, "Видеозвонок", tint = Cyan)
-                }
+            // Audio/video calling is available in both direct and group chats.
+            IconButton(onClick = { requestCall(false) }, enabled = !recording) {
+                Icon(Icons.Default.Call, if (chat.isGroup) "Групповой аудиозвонок" else "Аудиозвонок", tint = Cyan)
+            }
+            IconButton(onClick = { requestCall(true) }, enabled = !recording) {
+                Icon(Icons.Default.Videocam, if (chat.isGroup) "Групповой видеозвонок" else "Видеозвонок", tint = Cyan)
             }
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
