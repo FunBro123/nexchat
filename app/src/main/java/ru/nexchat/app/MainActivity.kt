@@ -214,6 +214,7 @@ private fun NexChatApp() {
     var remoteVideoTrack by remember { mutableStateOf<VideoTrack?>(null) }
     var callMicrophoneEnabled by remember { mutableStateOf(true) }
     var callCameraEnabled by remember { mutableStateOf(true) }
+    var callLoudspeakerEnabled by remember { mutableStateOf(false) }
     val processedCallSignalIds = remember { mutableStateListOf<String>() }
     var profileUsername by remember { mutableStateOf("") }
     var profileDisplayName by remember { mutableStateOf("") }
@@ -1114,6 +1115,7 @@ private fun NexChatApp() {
                             eglContext = if (activeGroupCall) groupCallEngine?.eglContext else callEngine?.eglContext,
                             microphoneEnabled = callMicrophoneEnabled,
                             cameraEnabled = callCameraEnabled,
+                            loudspeakerEnabled = callLoudspeakerEnabled,
                             onToggleMicrophone = {
                                 callMicrophoneEnabled = !callMicrophoneEnabled
                                 callEngine?.setMicrophoneEnabled(callMicrophoneEnabled)
@@ -1123,6 +1125,11 @@ private fun NexChatApp() {
                                 callCameraEnabled = !callCameraEnabled
                                 callEngine?.setCameraEnabled(callCameraEnabled)
                                 groupCallEngine?.setCameraEnabled(callCameraEnabled)
+                            },
+                            onToggleLoudspeaker = {
+                                callLoudspeakerEnabled = !callLoudspeakerEnabled
+                                callEngine?.setLoudspeakerEnabled(callLoudspeakerEnabled)
+                                groupCallEngine?.setLoudspeakerEnabled(callLoudspeakerEnabled)
                             },
                             onAccept = {
                                 callAccepted = true
@@ -2311,8 +2318,10 @@ private fun CallScreen(
     eglContext: EglBase.Context?,
     microphoneEnabled: Boolean,
     cameraEnabled: Boolean,
+    loudspeakerEnabled: Boolean,
     onToggleMicrophone: () -> Unit,
     onToggleCamera: () -> Unit,
+    onToggleLoudspeaker: () -> Unit,
     onAccept: () -> Unit,
     onReject: () -> Unit,
     onHangup: () -> Unit
@@ -2436,6 +2445,15 @@ private fun CallScreen(
                             Spacer(Modifier.width(6.dp))
                             Text(if (cameraEnabled) "Камера" else "Выключена")
                         }
+                    }
+                    OutlinedButton(
+                        onClick = onToggleLoudspeaker,
+                        modifier = Modifier.weight(1f),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (loudspeakerEnabled) Cyan else Color.White
+                        )
+                    ) {
+                        Text(if (loudspeakerEnabled) "Динамик" else "Внутренний")
                     }
                 }
             }
