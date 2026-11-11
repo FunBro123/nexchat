@@ -76,6 +76,7 @@ class NexBackgroundService : Service() {
         var refreshAt = 0L
         var accessToken = ""
         var userId = ""
+        var lastPresenceUpdateAt = 0L
         while (scope.isActive) {
             try {
                 val now = System.currentTimeMillis()
@@ -105,6 +106,10 @@ class NexBackgroundService : Service() {
                 }
 
                 if (accessToken.isNotBlank() && userId.isNotBlank()) {
+                    if (now - lastPresenceUpdateAt >= 30_000L) {
+                        SupabaseChat.updateLastSeen(accessToken, userId)
+                        lastPresenceUpdateAt = now
+                    }
                     val chats = SupabaseChat.listChats(accessToken, userId).value.orEmpty()
                     val chatTitles = chats.associate { it.id to it.title }
                     val calls = SupabaseChat.loadIncomingCallOffers(accessToken, userId)
