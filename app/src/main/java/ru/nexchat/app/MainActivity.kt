@@ -816,6 +816,23 @@ private fun NexChatApp() {
                                     }
                                 }
                             },
+                            onDeleteGroup = {
+                                groupManageBusy = true
+                                groupManageNotice = ""
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) {
+                                        SupabaseChat.deleteGroupChat(active.accessToken, group.id)
+                                    }
+                                    if (result.success) {
+                                        selectedChat = null
+                                        messages = emptyList()
+                                        groupMembers = emptyList()
+                                        page = "home"
+                                        reloadChats()
+                                    } else groupManageNotice = result.message
+                                    groupManageBusy = false
+                                }
+                            },
                             onRemove = { member ->
                                 groupManageBusy = true
                                 groupManageNotice = ""
@@ -1556,8 +1573,10 @@ private fun GroupManageScreen(
     group: NexChat, members: List<NexGroupMember>,
     inviteUsername: String, onInviteUsername: (String) -> Unit,
     notice: String, busy: Boolean, currentUserId: String,
-    onInvite: () -> Unit, onRemove: (NexGroupMember) -> Unit, onBack: () -> Unit
+    onInvite: () -> Unit, onRemove: (NexGroupMember) -> Unit,
+    onDeleteGroup: () -> Unit, onBack: () -> Unit
 ) {
+    var confirmDelete by remember { mutableStateOf(false) }
     val currentIsAdmin = members.any { it.userId == currentUserId && it.isAdmin }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1580,6 +1599,13 @@ private fun GroupManageScreen(
             Text("Список участников. Управлять составом может администратор.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(vertical = 12.dp))
         }
         if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 12.sp, modifier = Modifier.padding(vertical = 8.dp))
+        if (currentIsAdmin) {
+            OutlinedButton(
+                onClick = { confirmDelete = true }, enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFFF8585))
+            ) { Text("Удалить группу") }
+        }
         Text("Участники · ${members.size}", color = Color.White, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
         LazyColumn(Modifier.weight(1f)) {
             items(members, key = { it.userId }) { member ->
@@ -1596,6 +1622,21 @@ private fun GroupManageScreen(
                 HorizontalDivider(color = Color(0xFF1B2638))
             }
         }
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { if (!busy) confirmDelete = false },
+            title = { Text("Удалить группу?") },
+            text = { Text("Группа, сообщения и история звонков будут удалены для всех участников. Это действие нельзя отменить.") },
+            confirmButton = {
+                TextButton(onClick = { confirmDelete = false; onDeleteGroup() }, enabled = !busy) {
+                    Text("Удалить", color = Color(0xFFFF8585))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }, enabled = !busy) { Text("Отмена") }
+            }
+        )
     }
 }
 
