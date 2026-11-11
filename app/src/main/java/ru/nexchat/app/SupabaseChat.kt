@@ -1206,7 +1206,7 @@ object SupabaseChat {
     fun loadCallSignals(accessToken: String, callId: String): ChatApiResult<List<NexCallSignal>> {
         return try {
             val id = URLEncoder.encode(callId, "UTF-8")
-            val path = "/rest/v1/call_signals?select=id,call_id,chat_id,from_user_id,to_user_id,signal_type,payload,created_at&call_id=eq.$id&order=created_at.asc&limit=100"
+            val path = "/rest/v1/call_signals?select=id,call_id,chat_id,from_user_id,to_user_id,signal_type,payload,created_at&call_id=eq.$id&order=created_at.asc,id.asc&limit=500"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
