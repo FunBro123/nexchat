@@ -410,7 +410,9 @@ object SupabaseChat {
                 "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint",
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                "application/vnd.android.package-archive",
+                "application/x-msdownload"
             )
             if (!allowed) return ChatApiResult(false, message = "Этот тип файла пока не поддерживается.")
             val safeName = fileName.substringAfterLast('/')
