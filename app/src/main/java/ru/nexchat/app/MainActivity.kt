@@ -2935,7 +2935,19 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                 // Do not download the entire file before starting playback:
                                 // ExoPlayer buffers only the data it needs and starts as soon
                                 // as the first playable audio segment is available.
-                                val exo = androidx.media3.exoplayer.ExoPlayer.Builder(context).build()
+                                // Explicit HTTP source and small startup buffer for Supabase voice URLs.
+                                val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+                                    .setConnectTimeoutMs(15000)
+                                    .setReadTimeoutMs(30000)
+                                    .setAllowCrossProtocolRedirects(true)
+                                    .setUserAgent("NEXCHAT-Android")
+                                val loadControl = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                                    .setBufferDurationsMs(500, 3000, 250, 500)
+                                    .build()
+                                val exo = androidx.media3.exoplayer.ExoPlayer.Builder(context)
+                                    .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(httpFactory))
+                                    .setLoadControl(loadControl)
+                                    .build()
                                 player = exo
                                 exo.addListener(object : androidx.media3.common.Player.Listener {
                                     override fun onPlaybackStateChanged(state: Int) {
@@ -2959,7 +2971,11 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                         if (player === exo) player = null
                                     }
                                 })
-                                exo.setMediaItem(androidx.media3.common.MediaItem.fromUri(audioUrl))
+                                val mediaItem = androidx.media3.common.MediaItem.Builder()
+                                    .setUri(audioUrl)
+                                    .setMimeType("audio/mp4")
+                                    .build()
+                                exo.setMediaItem(mediaItem)
                                 exo.prepare()
                                 exo.playWhenReady = true
                             } catch (failure: Exception) {
