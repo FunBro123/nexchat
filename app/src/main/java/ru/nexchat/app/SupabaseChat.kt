@@ -61,6 +61,44 @@ object SupabaseChat {
     @Volatile private var latestAccessToken: String? = null
     private val tokenRefreshLock = Any()
 
+    /**
+     * Direct Storage uploads do not go through request(), so they must refresh
+     * an expiring access token themselves before opening the upload connection.
+     * Supabase Storage rejects expired JWTs with HTTP 400/403 (JWTExpired).
+     */
+    private fun tokenNeedsRefresh(token: String): Boolean = runCatching {
+        val payload = token.split('.').getOrNull(1) ?: return@runCatching true
+        val decoded = android.util.Base64.decode(
+            payload,
+            android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+        )
+        val expiresAt = JSONObject(String(decoded, Charsets.UTF_8)).optLong("exp", 0L)
+        expiresAt <= Instant.now().epochSecond + 120L
+    }.getOrDefault(true)
+
+    private fun accessTokenForStorageUpload(accessToken: String): ChatApiResult<String> {
+        var candidate = latestAccessToken?.takeIf { it.isNotBlank() } ?: accessToken
+        if (!tokenNeedsRefresh(candidate)) return ChatApiResult(true, candidate)
+
+        val context = appContext
+            ?: return ChatApiResult(false, message = "Не удалось обновить сессию перед загрузкой файла.")
+        synchronized(tokenRefreshLock) {
+            candidate = latestAccessToken?.takeIf { it.isNotBlank() } ?: candidate
+            if (!tokenNeedsRefresh(candidate)) return ChatApiResult(true, candidate)
+
+            val refreshed = SessionStore.refresh(context)
+            val freshToken = refreshed.session?.accessToken
+            if (!refreshed.success || freshToken.isNullOrBlank()) {
+                return ChatApiResult(
+                    false,
+                    message = refreshed.message.ifBlank { "Сессия истекла. Войди в NEXCHAT ещё раз." }
+                )
+            }
+            latestAccessToken = freshToken
+            return ChatApiResult(true, freshToken)
+        }
+    }
+
     fun initialize(context: Context) {
         appContext = context.applicationContext
     }
@@ -241,7 +279,7 @@ object SupabaseChat {
                 connection.connectTimeout = 15000
                 connection.readTimeout = 30000
                 connection.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
-                connection.setRequestProperty("Authorization", "Bearer $accessToken")
+                connection.setRequestProperty("Authorization", "Bearer $uploadToken")
                 connection.setRequestProperty("Content-Type", mimeType)
                 connection.setRequestProperty("x-upsert", "true")
                 connection.outputStream.use { it.write(bytes) }
@@ -422,6 +460,11 @@ object SupabaseChat {
         fileName: String, mimeType: String
     ): ChatApiResult<String> {
         return try {
+            val tokenResult = accessTokenForStorageUpload(accessToken)
+            val uploadToken = tokenResult.value
+            if (!tokenResult.success || uploadToken.isNullOrBlank()) {
+                return ChatApiResult(false, message = tokenResult.message)
+            }
             if (contentLength > 50L * 1024 * 1024) {
                 return ChatApiResult(false, message = "Файл должен быть размером не более 50 МБ.")
             }
