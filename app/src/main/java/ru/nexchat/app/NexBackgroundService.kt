@@ -27,6 +27,7 @@ class NexBackgroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        SupabaseChat.initialize(this)
         createChannels()
         startForeground(FOREGROUND_ID, foregroundNotification())
         scope.launch { monitor() }
@@ -84,11 +85,12 @@ class NexBackgroundService : Service() {
                         stopSelf()
                         return
                     }
-                    val refreshed = SupabaseAuth.refresh(saved.refreshToken, saved.email)
+                    val refreshed = SessionStore.refresh(this)
                     val active = refreshed.session
                     if (refreshed.success && active != null) {
                         SessionStore.save(this, active)
                         accessToken = active.accessToken
+                        SupabaseChat.setAccessToken(accessToken)
                         val me = SupabaseChat.currentUser(accessToken)
                         userId = me.value?.id.orEmpty()
                         refreshAt = now + 45 * 60 * 1000L
