@@ -2506,7 +2506,7 @@ private fun CallScreen(
                         shape = RoundedCornerShape(20.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = red)
                     ) {
-                        Icon(Icons.Default.CallEnd, contentDescription = null)
+                        Text("×", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.width(8.dp))
                         Text("Отклонить", fontWeight = FontWeight.SemiBold)
                     }
@@ -2540,7 +2540,7 @@ private fun CallScreen(
                             }
                         }
                         OutlinedButton(onClick = onToggleLoudspeaker, shape = CircleShape, colors = ButtonDefaults.outlinedButtonColors(contentColor = if (loudspeakerEnabled) Cyan else Color.White)) {
-                            Icon(Icons.Default.VolumeUp, contentDescription = null)
+                            Icon(Icons.Default.Call, contentDescription = null)
                             Spacer(Modifier.width(5.dp))
                             Text(if (loudspeakerEnabled) "Динамик" else "Телефон")
                         }
