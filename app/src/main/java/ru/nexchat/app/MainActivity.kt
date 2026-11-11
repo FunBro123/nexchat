@@ -1973,11 +1973,27 @@ private fun ChatScreen(
     }
     var imagePreviewUrl by remember { mutableStateOf<String?>(null) }
     var imagePreviewName by remember { mutableStateOf("") }
+    fun startRequestedCall() {
+        if (pendingVideoCall) onVideoCall() else onAudioCall()
+    }
+    val bluetoothPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) {
+        // Bluetooth is optional: continue the call even if headset access is denied.
+        startRequestedCall()
+    }
+    fun continueCallWithBluetoothPermission() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+            context.checkSelfPermission(android.Manifest.permission.BLUETOOTH_CONNECT) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            bluetoothPermissionLauncher.launch(android.Manifest.permission.BLUETOOTH_CONNECT)
+        } else startRequestedCall()
+    }
     val callPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
         if (permissions.values.all { it }) {
-            if (pendingVideoCall) onVideoCall() else onAudioCall()
+            continueCallWithBluetoothPermission()
         } else {
             recordNotice = "Для звонка нужно разрешить доступ к микрофону${if (pendingVideoCall) " и камере" else ""}."
         }
@@ -1987,7 +2003,7 @@ private fun ChatScreen(
         val required = if (video) arrayOf(android.Manifest.permission.RECORD_AUDIO, android.Manifest.permission.CAMERA)
             else arrayOf(android.Manifest.permission.RECORD_AUDIO)
         if (required.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }) {
-            if (video) onVideoCall() else onAudioCall()
+            continueCallWithBluetoothPermission()
         } else callPermissionLauncher.launch(required)
     }
     val microphonePermission = androidx.activity.compose.rememberLauncherForActivityResult(
