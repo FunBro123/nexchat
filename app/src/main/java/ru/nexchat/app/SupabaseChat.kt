@@ -1,5 +1,6 @@
 package ru.nexchat.app
 
+import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -50,6 +51,21 @@ data class NexMessage(
 data class ChatApiResult<T>(val success: Boolean, val value: T? = null, val message: String = "")
 
 object SupabaseChat {
+    @Volatile private var appContext: Context? = null
+    @Volatile private var latestAccessToken: String? = null
+
+    fun initialize(context: Context) {
+        appContext = context.applicationContext
+    }
+
+    fun setAccessToken(accessToken: String) {
+        if (accessToken.isNotBlank()) latestAccessToken = accessToken
+    }
+
+    fun clearAccessToken() {
+        latestAccessToken = null
+    }
+
     // JSONObject.optString() can turn JSON null into the literal string "null".
     // Keep nullable database fields genuinely empty throughout the UI.
     private fun JSONObject.safeString(key: String, fallback: String = ""): String {
@@ -62,6 +78,33 @@ object SupabaseChat {
         accessToken: String,
         body: String? = null,
         prefer: String? = null
+    ): Pair<Int, String> {
+        // Prefer the newest token even when a UI coroutine still holds an older
+        // AuthSession snapshot.
+        val currentToken = latestAccessToken?.takeIf { it.isNotBlank() } ?: accessToken
+        val first = requestOnce(method, path, currentToken, body, prefer)
+        val error = first.second.lowercase()
+        val jwtExpired = first.first == 401 &&
+            (error.contains("jwt expired") || error.contains("token is expired") ||
+                error.contains("invalid jwt") || error.contains("expired token"))
+        if (!jwtExpired) return first
+
+        val context = appContext ?: return first
+        // Refresh-token rotation is serialized in SessionStore so the foreground
+        // UI and background service cannot invalidate each other's refresh token.
+        val refreshed = SessionStore.refresh(context)
+        val freshToken = refreshed.session?.accessToken
+        if (!refreshed.success || freshToken.isNullOrBlank()) return first
+        latestAccessToken = freshToken
+        return requestOnce(method, path, freshToken, body, prefer)
+    }
+
+    private fun requestOnce(
+        method: String,
+        path: String,
+        accessToken: String,
+        body: String?,
+        prefer: String?
     ): Pair<Int, String> {
         var connection: HttpURLConnection? = null
         try {
@@ -78,9 +121,7 @@ object SupabaseChat {
                 }
                 if (prefer != null) setRequestProperty("Prefer", prefer)
             }
-            if (body != null) {
-                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            }
+            if (body != null) connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             return code to (stream?.bufferedReader()?.use { it.readText() }.orEmpty())
