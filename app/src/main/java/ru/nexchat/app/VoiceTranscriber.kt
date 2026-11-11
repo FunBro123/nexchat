@@ -31,7 +31,7 @@ import kotlin.math.min
  * Audio is decoded locally and is never sent to a transcription API.
  */
 object VoiceTranscriber {
-    private const val MODEL_DIR = "nexchat-small-zipformer-ru-2024-09-18"
+    private const val MODEL_DIR = "nexchat-small-zipformer-ru-2024-09-18-v2"
     private const val TARGET_SAMPLE_RATE = 16000
     private const val MAX_AUDIO_BYTES = 30L * 1024L * 1024L
 
@@ -87,6 +87,7 @@ object VoiceTranscriber {
             ),
             tokens = File(model, "tokens.txt").absolutePath,
             numThreads = min(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1),
+            modelType = "transducer",
         )
         val recognizer = OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = modelConfig))
         cachedRecognizer = recognizer
