@@ -239,6 +239,7 @@ private fun NexChatApp() {
                 val me = withContext(Dispatchers.IO) { SupabaseChat.currentUser(active.accessToken) }
                 if (me.success && me.value != null) {
                     withContext(Dispatchers.IO) { SessionStore.save(context, active) }
+                    NexBackgroundService.start(context)
                     session = active
                     userId = me.value.id
                     page = "home"
@@ -672,6 +673,7 @@ private fun NexChatApp() {
                                 val me = withContext(Dispatchers.IO) { SupabaseChat.currentUser(active.accessToken) }
                                 if (me.success && me.value != null) {
                                     withContext(Dispatchers.IO) { SessionStore.save(context, active) }
+                                    NexBackgroundService.start(context)
                                     session = active
                                     userId = me.value.id
                                     notice = ""
@@ -1311,6 +1313,7 @@ private fun NexChatApp() {
                     onLogout = {
                         val tokenToRevoke = session?.accessToken
                         SessionStore.clear(context)
+                        context.stopService(Intent(context, NexBackgroundService::class.java))
                         if (!tokenToRevoke.isNullOrBlank()) {
                             scope.launch(Dispatchers.IO) { SupabaseAuth.signOut(tokenToRevoke) }
                         }
