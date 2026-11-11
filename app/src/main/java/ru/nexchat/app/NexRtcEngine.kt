@@ -48,6 +48,13 @@ class NexRtcEngine(
     private var videoEnabled = false
     private var remoteDescriptionSet = false
     private val pendingIce = mutableListOf<IceCandidate>()
+    private var hostCandidateCount = 0
+    private var srflxCandidateCount = 0
+    private var relayCandidateCount = 0
+    private var otherCandidateCount = 0
+
+    private fun iceDiagnostics(): String =
+        "Кандидаты сети: host=$hostCandidateCount, srflx=$srflxCandidateCount, relay=$relayCandidateCount, other=$otherCandidateCount."
 
     val eglContext get() = eglBase.eglBaseContext
     val localVideoTrack get() = videoTrack
@@ -233,7 +240,14 @@ class NexRtcEngine(
                 PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> "Соединение установлено"
                 PeerConnection.IceConnectionState.CHECKING -> "Устанавливаем соединение…"
                 PeerConnection.IceConnectionState.DISCONNECTED -> "Соединение прервано"
-                PeerConnection.IceConnectionState.FAILED -> "Не удалось установить соединение. Может потребоваться TURN-сервер."
+                PeerConnection.IceConnectionState.FAILED -> {
+                    val relayHint = if (relayCandidateCount == 0) {
+                        " TURN-кандидат не обнаружен."
+                    } else {
+                        " TURN-кандидат обнаружен, но соединение не установлено."
+                    }
+                    "Не удалось установить соединение.$relayHint ${iceDiagnostics()}"
+                }
                 PeerConnection.IceConnectionState.CLOSED -> "Звонок завершён"
                 else -> "Подключаемся…"
             })
@@ -241,12 +255,20 @@ class NexRtcEngine(
         override fun onIceConnectionReceivingChange(receiving: Boolean) {}
         override fun onIceGatheringChange(state: PeerConnection.IceGatheringState?) {}
         override fun onIceCandidate(candidate: IceCandidate?) {
-            if (candidate != null) sendSignal(
-                "ice",
-                JSONObject().put("sdpMid", candidate.sdpMid)
-                    .put("sdpMLineIndex", candidate.sdpMLineIndex)
-                    .put("candidate", candidate.sdp)
-            )
+            if (candidate != null) {
+                when {
+                    candidate.sdp.contains(" typ host") -> hostCandidateCount++
+                    candidate.sdp.contains(" typ srflx") -> srflxCandidateCount++
+                    candidate.sdp.contains(" typ relay") -> relayCandidateCount++
+                    else -> otherCandidateCount++
+                }
+                sendSignal(
+                    "ice",
+                    JSONObject().put("sdpMid", candidate.sdpMid)
+                        .put("sdpMLineIndex", candidate.sdpMLineIndex)
+                        .put("candidate", candidate.sdp)
+                )
+            }
         }
         override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>?) {}
         override fun onAddStream(stream: org.webrtc.MediaStream?) {
