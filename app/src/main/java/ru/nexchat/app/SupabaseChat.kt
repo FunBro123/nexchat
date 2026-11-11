@@ -11,8 +11,8 @@ import java.time.Instant
 
 data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
-data class NexSearchUser(val username: String, val displayName: String, val avatarUrl: String?)
-data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null)
+data class NexSearchUser(val username: String, val displayName: String, val avatarUrl: String?, val isOnline: Boolean = false)
+data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null, val peerUserId: String? = null, val isOnline: Boolean = false)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
 data class NexGroupCallParticipant(
@@ -65,6 +65,40 @@ object SupabaseChat {
 
     fun clearAccessToken() {
         latestAccessToken = null
+    }
+
+    private fun presenceIsOnline(lastSeenAt: String?): Boolean {
+        if (lastSeenAt.isNullOrBlank()) return false
+        return runCatching {
+            Instant.parse(lastSeenAt).isAfter(Instant.now().minusSeconds(70))
+        }.getOrDefault(false)
+    }
+
+    fun updateLastSeen(accessToken: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            if (userId.isBlank()) return ChatApiResult(false, message = "Не удалось определить пользователя.")
+            val id = URLEncoder.encode(userId, "UTF-8")
+            val body = JSONObject().put("last_seen_at", Instant.now().toString()).toString()
+            val (code, raw) = request("PATCH", "/rest/v1/profiles?id=eq.$id", accessToken, body, "return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось обновить статус активности.")
+        }
+    }
+
+    fun getUserOnlineStatus(accessToken: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            if (userId.isBlank()) return ChatApiResult(false, message = "Не удалось определить собеседника.")
+            val id = URLEncoder.encode(userId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/profiles?select=last_seen_at&id=eq.$id&limit=1", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val item = JSONArray(raw).optJSONObject(0)
+                ?: return ChatApiResult(true, false)
+            ChatApiResult(true, presenceIsOnline(item.safeString("last_seen_at")))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось проверить статус пользователя.")
+        }
     }
 
     // JSONObject.optString() can turn JSON null into the literal string "null".
@@ -260,7 +294,7 @@ object SupabaseChat {
             val normalizedQuery = query.trim().removePrefix("@").trim()
             if (normalizedQuery.isBlank()) return ChatApiResult(true, emptyList())
             val safe = URLEncoder.encode(normalizedQuery, "UTF-8")
-            val path = "/rest/v1/profiles?select=username,display_name,avatar_path&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=100"
+            val path = "/rest/v1/profiles?select=username,display_name,avatar_path,last_seen_at&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=100"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
@@ -271,7 +305,7 @@ object SupabaseChat {
                 val displayName = item.safeString("display_name").ifBlank { username }
                 val avatarPath = item.safeString("avatar_path").takeIf { it.isNotBlank() }
                 val avatarUrl = avatarPath?.let { createAvatarSignedUrl(accessToken, it).value }
-                NexSearchUser(username, displayName, avatarUrl)
+                NexSearchUser(username, displayName, avatarUrl, presenceIsOnline(item.safeString("last_seen_at")))
             }
             ChatApiResult(true, users)
         } catch (_: Exception) {
@@ -548,7 +582,7 @@ object SupabaseChat {
         if (peerIds.isEmpty()) return ChatApiResult(true, chats)
         val peerParam = peerIds.joinToString(",") { it }
         val (profilesCode, profilesRaw) = request(
-            "GET", "/rest/v1/profiles?select=id,username,display_name,avatar_path&id=in.($peerParam)", accessToken
+            "GET", "/rest/v1/profiles?select=id,username,display_name,avatar_path,last_seen_at&id=in.($peerParam)", accessToken
         )
         if (profilesCode !in 200..299) return ChatApiResult(true, chats)
         val profiles = JSONArray(profilesRaw)
@@ -566,6 +600,11 @@ object SupabaseChat {
             if (peerId.isBlank()) null else peerId to item.safeString("display_name")
                 .ifBlank { item.safeString("username") }
         }.toMap()
+        val lastSeenByUser = (0 until profiles.length()).mapNotNull { i ->
+            val item = profiles.optJSONObject(i) ?: return@mapNotNull null
+            val peerId = item.safeString("id")
+            if (peerId.isBlank()) null else peerId to item.safeString("last_seen_at")
+        }.toMap()
         val withAvatars = chats.map { chat ->
             val peerId = peerByChat[chat.id]
             val resolvedTitle = if (!chat.isGroup && peerId != null) {
@@ -575,7 +614,9 @@ object SupabaseChat {
                 title = resolvedTitle.takeUnless { it.equals("null", ignoreCase = true) }
                     ?.ifBlank { if (chat.isGroup) "Группа" else "Личная переписка" }
                     ?: if (chat.isGroup) "Группа" else "Личная переписка",
-                avatarUrl = peerId?.let { avatarByUser[it]?.takeIf(String::isNotBlank) }
+                avatarUrl = peerId?.let { avatarByUser[it]?.takeIf(String::isNotBlank) },
+                peerUserId = peerId,
+                isOnline = peerId?.let { presenceIsOnline(lastSeenByUser[it]) } ?: false
             )
         }
         ChatApiResult(true, withAvatars)
