@@ -48,6 +48,12 @@ data class NexMessage(
     val attachmentMime: String? = null,
     val attachmentSize: Long? = null
 )
+data class NexMessageReceipt(
+    val messageId: String,
+    val userId: String,
+    val readAt: String,
+    val displayName: String
+)
 data class ChatApiResult<T>(val success: Boolean, val value: T? = null, val message: String = "")
 
 object SupabaseChat {
@@ -701,6 +707,71 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось загрузить сообщения.")
         }
     }
+    fun markMessagesRead(accessToken: String, userId: String, messageIds: List<String>): ChatApiResult<Boolean> {
+        return try {
+            if (userId.isBlank()) return ChatApiResult(false, message = "Не удалось определить пользователя.")
+            val ids = messageIds.filter { it.isNotBlank() }.distinct()
+            if (ids.isEmpty()) return ChatApiResult(true, true)
+            val rows = JSONArray()
+            ids.forEach { id ->
+                rows.put(JSONObject().put("message_id", id).put("user_id", userId))
+            }
+            val (code, raw) = request(
+                "POST",
+                "/rest/v1/message_receipts?on_conflict=message_id,user_id",
+                accessToken,
+                rows.toString(),
+                "resolution=ignore-duplicates,return=minimal"
+            )
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось отметить сообщения прочитанными.")
+        }
+    }
+
+    fun loadMessageReceipts(accessToken: String, messageIds: List<String>): ChatApiResult<List<NexMessageReceipt>> {
+        return try {
+            val ids = messageIds.filter { it.isNotBlank() }.distinct()
+            if (ids.isEmpty()) return ChatApiResult(true, emptyList())
+            val filter = URLEncoder.encode("in.(" + ids.joinToString(",") + ")", "UTF-8")
+            val (code, raw) = request(
+                "GET",
+                "/rest/v1/message_receipts?select=message_id,user_id,read_at&message_id=$filter",
+                accessToken
+            )
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val rawRows = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                Triple(item.safeString("message_id"), item.safeString("user_id"), item.safeString("read_at"))
+            }.filter { it.first.isNotBlank() && it.second.isNotBlank() && it.third.isNotBlank() }
+            val userIds = rawRows.map { it.second }.distinct()
+            val names = if (userIds.isEmpty()) emptyMap() else {
+                val userFilter = URLEncoder.encode("in.(" + userIds.joinToString(",") + ")", "UTF-8")
+                val (profileCode, profileRaw) = request(
+                    "GET",
+                    "/rest/v1/profiles?select=id,username,display_name&id=$userFilter",
+                    accessToken
+                )
+                if (profileCode in 200..299) {
+                    val profileArray = JSONArray(profileRaw)
+                    (0 until profileArray.length()).mapNotNull { i ->
+                        val item = profileArray.optJSONObject(i) ?: return@mapNotNull null
+                        val id = item.safeString("id")
+                        val name = item.safeString("display_name").ifBlank { item.safeString("username") }
+                        if (id.isBlank()) null else id to name.ifBlank { "Участник" }
+                    }.toMap()
+                } else emptyMap()
+            }
+            ChatApiResult(true, rawRows.map { (messageId, userId, readAt) ->
+                NexMessageReceipt(messageId, userId, readAt, names[userId] ?: "Участник")
+            })
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить отметки прочтения.")
+        }
+    }
+
     fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String): ChatApiResult<NexMessage> {
         return try {
         val cleanMessage = message.trim()
