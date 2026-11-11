@@ -224,6 +224,7 @@ private fun NexChatApp() {
     var profileBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    SideEffect { SupabaseChat.initialize(context) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { }
@@ -254,6 +255,7 @@ private fun NexChatApp() {
                     withContext(Dispatchers.IO) { SessionStore.save(context, active) }
                     NexBackgroundService.start(context)
                     session = active
+                    SupabaseChat.setAccessToken(active.accessToken)
                     userId = me.value.id
                     page = "home"
                     notice = ""
@@ -688,6 +690,7 @@ private fun NexChatApp() {
                                     withContext(Dispatchers.IO) { SessionStore.save(context, active) }
                                     NexBackgroundService.start(context)
                                     session = active
+                                    SupabaseChat.setAccessToken(active.accessToken)
                                     userId = me.value.id
                                     notice = ""
                                     page = "home"
@@ -1331,6 +1334,7 @@ private fun NexChatApp() {
                             scope.launch(Dispatchers.IO) { SupabaseAuth.signOut(tokenToRevoke) }
                         }
                         session = null
+                        SupabaseChat.clearAccessToken()
                         userId = ""
                         chats = emptyList()
                         selectedChat = null
