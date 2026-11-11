@@ -2951,8 +2951,12 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                 player = exo
                                 exo.addListener(object : androidx.media3.common.Player.Listener {
                                     override fun onPlaybackStateChanged(state: Int) {
-                                        if (state == androidx.media3.common.Player.STATE_READY) {
+                                        if (state == androidx.media3.common.Player.STATE_BUFFERING) {
+                                            loading = true
+                                        } else if (state == androidx.media3.common.Player.STATE_READY) {
                                             durationMs = exo.duration.takeIf { it > 0L }?.coerceAtMost(Int.MAX_VALUE.toLong())?.toInt() ?: 0
+                                            loading = false
+                                        } else if (state == androidx.media3.common.Player.STATE_IDLE) {
                                             loading = false
                                         } else if (state == androidx.media3.common.Player.STATE_ENDED) {
                                             playing = false
@@ -2978,6 +2982,16 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                 exo.setMediaItem(mediaItem)
                                 exo.prepare()
                                 exo.playWhenReady = true
+                                scope.launch {
+                                    delay(30_000L)
+                                    if (player === exo && exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING) {
+                                        loading = false
+                                        playing = false
+                                        error = "Аудио не поступает от сервера за 30 секунд. Попробуй ещё раз."
+                                        runCatching { exo.stop(); exo.release() }
+                                        player = null
+                                    }
+                                }
                             } catch (failure: Exception) {
                                 loading = false
                                 playing = false
