@@ -52,6 +52,19 @@ jobs:
           NEXCHAT_TURN_USERNAME: ${{ secrets.NEXCHAT_TURN_USERNAME }}
           NEXCHAT_TURN_CREDENTIAL: ${{ secrets.NEXCHAT_TURN_CREDENTIAL }}
         run: gradle assembleDebug
+      - name: Enforce APK size limit (360 MB)
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          SIZE="$(stat -c '%s' "$APK")"
+          LIMIT=360000000
+          echo "APK size: $SIZE bytes (limit: $LIMIT bytes)"
+          if [ "$SIZE" -gt "$LIMIT" ]; then
+            echo "::error::APK exceeds the 360 MB limit."
+            exit 1
+          fi
+
       - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
