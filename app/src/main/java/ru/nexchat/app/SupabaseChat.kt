@@ -310,7 +310,9 @@ object SupabaseChat {
 
     fun addGroupMember(accessToken: String, chatId: String, username: String): ChatApiResult<Boolean> {
         return try {
-            val body = JSONObject().put("p_chat_id", chatId).put("p_username", username.trim().removePrefix("@")).toString()
+            val normalizedUsername = username.trim().trimStart('@').trim()
+            if (normalizedUsername.isBlank()) return ChatApiResult(false, message = "Введи ник пользователя.")
+            val body = JSONObject().put("p_chat_id", chatId).put("p_username", normalizedUsername).toString()
             val (code, raw) = request("POST", "/rest/v1/rpc/add_group_member", accessToken, body)
             if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
             else ChatApiResult(true, true)
