@@ -46,6 +46,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -1974,7 +1975,7 @@ private fun ChatScreen(
     var markedReadMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
 
     LaunchedEffect(chat.id, currentUserId, messageIdsKey) {
-        kotlinx.coroutines.flow.snapshotFlow {
+        snapshotFlow {
             messageListState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
         }.collect { visibleIds ->
             val pending = visibleIds.filter { id ->
