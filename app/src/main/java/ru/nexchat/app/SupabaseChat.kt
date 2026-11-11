@@ -179,9 +179,17 @@ object SupabaseChat {
         val currentToken = latestAccessToken?.takeIf { it.isNotBlank() } ?: accessToken
         val first = requestOnce(method, path, currentToken, body, prefer)
         val error = first.second.lowercase()
-        val jwtExpired = first.first == 401 &&
-            (error.contains("jwt expired") || error.contains("token is expired") ||
-                error.contains("invalid jwt") || error.contains("expired token"))
+        // Supabase/PostgREST may report an expired or invalid exp claim as
+        // HTTP 400/401/403 with the exact text:
+        // '"exp" claim timestamp check failed'. Treat it as an auth failure
+        // and refresh once instead of exposing the raw JWT error in the chat.
+        val jwtExpired = first.first in 400..403 && (
+            error.contains("jwt expired") ||
+                error.contains("token is expired") ||
+                error.contains("invalid jwt") ||
+                error.contains("expired token") ||
+                (error.contains("\"exp\"") && error.contains("timestamp check failed"))
+            )
         if (!jwtExpired) return first
 
         val context = appContext ?: return first
