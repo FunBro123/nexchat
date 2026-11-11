@@ -53,6 +53,7 @@ data class ChatApiResult<T>(val success: Boolean, val value: T? = null, val mess
 object SupabaseChat {
     @Volatile private var appContext: Context? = null
     @Volatile private var latestAccessToken: String? = null
+    private val tokenRefreshLock = Any()
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
@@ -90,13 +91,21 @@ object SupabaseChat {
         if (!jwtExpired) return first
 
         val context = appContext ?: return first
-        // Refresh-token rotation is serialized in SessionStore so the foreground
-        // UI and background service cannot invalidate each other's refresh token.
-        val refreshed = SessionStore.refresh(context)
-        val freshToken = refreshed.session?.accessToken
-        if (!refreshed.success || freshToken.isNullOrBlank()) return first
-        latestAccessToken = freshToken
-        return requestOnce(method, path, freshToken, body, prefer)
+        synchronized(tokenRefreshLock) {
+            // Another request may already have refreshed the token while this
+            // request was waiting. Reuse it instead of rotating refresh tokens again.
+            val newerToken = latestAccessToken
+            if (!newerToken.isNullOrBlank() && newerToken != currentToken) {
+                return requestOnce(method, path, newerToken, body, prefer)
+            }
+            // Refresh-token rotation is serialized in SessionStore so the foreground
+            // UI and background service cannot invalidate each other's refresh token.
+            val refreshed = SessionStore.refresh(context)
+            val freshToken = refreshed.session?.accessToken
+            if (!refreshed.success || freshToken.isNullOrBlank()) return first
+            latestAccessToken = freshToken
+            return requestOnce(method, path, freshToken, body, prefer)
+        }
     }
 
     private fun requestOnce(
