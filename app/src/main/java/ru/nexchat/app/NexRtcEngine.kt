@@ -273,6 +273,9 @@ class NexRtcEngine(
         }
         override fun onIceCandidatesRemoved(candidates: Array<IceCandidate>?) {}
         override fun onAddStream(stream: org.webrtc.MediaStream?) {
+            // Explicitly enable remote audio: some devices/builds deliver the legacy
+            // MediaStream callback even when onAddTrack is also implemented.
+            stream?.audioTracks?.forEach { track -> track.setEnabled(true) }
             val track = stream?.videoTracks?.firstOrNull()
             if (track != null) {
                 track.setEnabled(true)
@@ -287,10 +290,19 @@ class NexRtcEngine(
         override fun onDataChannel(dataChannel: DataChannel?) {}
         override fun onRenegotiationNeeded() {}
         override fun onAddTrack(receiver: RtpReceiver?, mediaStreams: Array<org.webrtc.MediaStream>?) {
-            val track = receiver?.track() as? VideoTrack
-            if (track != null) {
-                remoteVideo = track
-                onRemoteVideo(track)
+            when (val track = receiver?.track()) {
+                is AudioTrack -> {
+                    // Remote audio must be enabled on the receiving peer as well.
+                    track.setEnabled(true)
+                }
+                is VideoTrack -> {
+                    track.setEnabled(true)
+                    remoteVideo = track
+                    onRemoteVideo(track)
+                }
+            }
+            mediaStreams?.forEach { stream ->
+                stream.audioTracks.forEach { it.setEnabled(true) }
             }
         }
     }
