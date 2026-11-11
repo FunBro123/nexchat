@@ -37,6 +37,7 @@ class NexGroupRtcEngine(
     )
 
     private val appContext = context.applicationContext
+    private val callAudioRoute = CallAudioRoute(appContext)
     private val eglBase = EglBase.create()
     private var factory: PeerConnectionFactory? = null
     private var audioSource: AudioSource? = null
@@ -57,6 +58,7 @@ class NexGroupRtcEngine(
         if (closed || factory != null) return
         videoEnabled = video
         try {
+            callAudioRoute.start()
             PeerConnectionFactory.initialize(
                 PeerConnectionFactory.InitializationOptions.builder(appContext)
                     .setEnableInternalTracer(false)
@@ -246,6 +248,7 @@ class NexGroupRtcEngine(
     }
 
     fun setMicrophoneEnabled(enabled: Boolean) { audioTrack?.setEnabled(enabled) }
+    fun setLoudspeakerEnabled(enabled: Boolean) { callAudioRoute.setLoudspeaker(enabled) }
     fun setCameraEnabled(enabled: Boolean) {
         if (videoEnabled) videoTrack?.setEnabled(enabled)
     }
@@ -261,6 +264,7 @@ class NexGroupRtcEngine(
     fun close() {
         if (closed) return
         closed = true
+        callAudioRoute.stop()
         peers.keys.toList().forEach { peerId ->
             val slot = peers.remove(peerId) ?: return@forEach
             runCatching { slot.connection.close() }
