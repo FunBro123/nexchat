@@ -285,6 +285,17 @@ object SupabaseChat {
         }
     }
 
+    fun deleteGroupChat(accessToken: String, chatId: String): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("p_chat_id", chatId).toString()
+            val (code, raw) = request("POST", "/rest/v1/rpc/delete_group_chat", accessToken, body)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось удалить группу.")
+        }
+    }
+
     fun removeGroupMember(accessToken: String, chatId: String, userId: String): ChatApiResult<Boolean> {
         return try {
             val body = JSONObject().put("p_chat_id", chatId).put("p_user_id", userId).toString()
