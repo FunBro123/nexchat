@@ -385,6 +385,17 @@ private fun NexChatApp() {
         if (page == "home" && session != null && userId.isNotBlank()) reloadChats()
     }
 
+    LaunchedEffect(session?.accessToken, userId) {
+        val active = session ?: return@LaunchedEffect
+        if (userId.isBlank()) return@LaunchedEffect
+        while (true) {
+            withContext(Dispatchers.IO) {
+                SupabaseChat.updateLastSeen(active.accessToken, userId)
+            }
+            delay(25_000L)
+        }
+    }
+
     LaunchedEffect(session?.accessToken, userId, page) {
         val active = session ?: return@LaunchedEffect
         if (page == "call" || userId.isBlank()) return@LaunchedEffect
@@ -1433,7 +1444,7 @@ private fun HomeScreen(
                                 val timeLabel = chatTimeLabel(chat.updatedAt)
                                 if (timeLabel.isNotBlank()) Text(timeLabel, color = Muted, fontSize = 10.sp)
                             }
-                            Text(if (chat.isGroup) "Групповой чат" else "Личная переписка", color = Muted, fontSize = 12.sp)
+                            Text(if (chat.isGroup) "Групповой чат" else if (chat.isOnline) "● В сети" else "○ Не в сети", color = if (chat.isOnline && !chat.isGroup) Green else Muted, fontSize = 12.sp)
                         }
                     }
                     HorizontalDivider(color = Color(0xFF1B2638))
@@ -1547,6 +1558,7 @@ private fun UserSearchScreen(
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(user.displayName, color = Color.White, fontWeight = FontWeight.SemiBold)
                         Text("@${user.username}", color = Cyan, fontSize = 12.sp)
+                        Text(if (user.isOnline) "● В сети" else "○ Не в сети", color = if (user.isOnline) Green else Muted, fontSize = 10.sp)
                     }
                     Text("Написать", color = Cyan, fontSize = 12.sp)
                 }
@@ -1927,6 +1939,17 @@ private fun ChatScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var peerOnline by remember(chat.id) { mutableStateOf(chat.isOnline) }
+    LaunchedEffect(chat.peerUserId, accessToken) {
+        val peerId = chat.peerUserId ?: return@LaunchedEffect
+        while (true) {
+            val status = withContext(Dispatchers.IO) {
+                SupabaseChat.getUserOnlineStatus(accessToken, peerId)
+            }
+            if (status.success) peerOnline = status.value == true
+            delay(15_000L)
+        }
+    }
     var pendingVideoCall by remember { mutableStateOf(false) }
     var recorder by remember { mutableStateOf<MediaRecorder?>(null) }
     var recordingFile by remember { mutableStateOf<File?>(null) }
@@ -2084,7 +2107,11 @@ private fun ChatScreen(
             Avatar(chat.title, 42)
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                Text(if (chat.isGroup) "Групповой чат" else "Сообщения синхронизируются с сервером", color = Green, fontSize = 10.sp)
+                Text(
+                    if (chat.isGroup) "Групповой чат" else if (peerOnline) "● В сети" else "○ Не в сети",
+                    color = if (chat.isGroup || peerOnline) Green else Muted,
+                    fontSize = 10.sp
+                )
             }
             // Audio/video calling is available in both direct and group chats.
             IconButton(onClick = { requestCall(false) }, enabled = !recording) {
