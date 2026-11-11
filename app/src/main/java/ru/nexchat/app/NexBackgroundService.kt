@@ -103,14 +103,17 @@ class NexBackgroundService : Service() {
                 }
 
                 if (accessToken.isNotBlank() && userId.isNotBlank()) {
+                    val chats = SupabaseChat.listChats(accessToken, userId).value.orEmpty()
+                    val chatTitles = chats.associate { it.id to it.title }
                     val calls = SupabaseChat.loadIncomingCallOffers(accessToken, userId)
                     calls.value.orEmpty().forEach { call ->
                         val key = "call_${call.id}"
                         if (!prefs.getBoolean(key, false)) {
                             prefs.edit().putBoolean(key, true).apply()
-                            val title = call.payload.optString("title").ifBlank {
-                                if (call.signalType == "group_invite") "Групповой звонок" else "Входящий звонок"
-                            }
+                            val title = call.payload.optString("title")
+                                .takeIf { it.isNotBlank() && it != "null" }
+                                ?: chatTitles[call.chatId]
+                                ?: if (call.signalType == "group_invite") "Групповой звонок" else "Входящий звонок"
                             val kind = if (call.payload.optBoolean("video")) "Видеозвонок" else "Аудиозвонок"
                             val notification = NotificationCompat.Builder(this, CALL_CHANNEL)
                                 .setSmallIcon(android.R.drawable.sym_action_call)
@@ -127,7 +130,6 @@ class NexBackgroundService : Service() {
                         }
                     }
 
-                    val chats = SupabaseChat.listChats(accessToken, userId).value.orEmpty()
                     chats.take(30).forEach { chat ->
                         val recent = SupabaseChat.loadMessages(accessToken, chat.id).value.orEmpty()
                         val newest = recent.lastOrNull { it.senderId != userId } ?: return@forEach
