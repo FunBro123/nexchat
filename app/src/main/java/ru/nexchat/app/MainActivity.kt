@@ -1965,6 +1965,45 @@ private fun ChatScreen(
     }
     var selectedDeleteMessageId by remember { mutableStateOf<String?>(null) }
     val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val messageIdsKey = messages.joinToString("|") { it.id }
+    val outgoingMessageIds = messages.filter { it.senderId == currentUserId }.map { it.id }
+    val outgoingMessageIdsKey = outgoingMessageIds.joinToString("|")
+    var messageReceipts by remember(chat.id) {
+        mutableStateOf<Map<String, List<NexMessageReceipt>>>(emptyMap())
+    }
+    var markedReadMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
+
+    LaunchedEffect(chat.id, currentUserId, messageIdsKey) {
+        kotlinx.coroutines.flow.snapshotFlow {
+            messageListState.layoutInfo.visibleItemsInfo.mapNotNull { it.key as? String }
+        }.collect { visibleIds ->
+            val pending = visibleIds.filter { id ->
+                id !in markedReadMessageIds && messages.any { it.id == id && it.senderId != currentUserId }
+            }
+            if (pending.isNotEmpty()) {
+                val marked = withContext(Dispatchers.IO) {
+                    SupabaseChat.markMessagesRead(accessToken, currentUserId, pending)
+                }
+                if (marked.success) markedReadMessageIds = markedReadMessageIds + pending
+            }
+        }
+    }
+
+    LaunchedEffect(chat.id, accessToken, outgoingMessageIdsKey) {
+        if (outgoingMessageIds.isEmpty()) {
+            messageReceipts = emptyMap()
+            return@LaunchedEffect
+        }
+        while (true) {
+            val result = withContext(Dispatchers.IO) {
+                SupabaseChat.loadMessageReceipts(accessToken, outgoingMessageIds)
+            }
+            if (result.success) {
+                messageReceipts = result.value.orEmpty().groupBy { it.messageId }
+            }
+            delay(5_000L)
+        }
+    }
     var initialChatScrollDone by remember { mutableStateOf(false) }
     val chatIsAtBottom by remember {
         derivedStateOf {
@@ -2161,6 +2200,10 @@ private fun ChatScreen(
                 }
             }
             items(messages, key = { it.id }) { message ->
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = if (message.senderId == currentUserId) Alignment.End else Alignment.Start
+                ) {
                 Row(
                     Modifier.fillMaxWidth().combinedClickable(
                         onClick = { if (selectedDeleteMessageId == message.id) selectedDeleteMessageId = null },
@@ -2218,6 +2261,29 @@ private fun ChatScreen(
                             Text("Удалить", color = Color(0xFFFF9292), fontSize = 10.sp)
                         }
                     }
+                }
+                if (message.senderId == currentUserId) {
+                    val receipts = messageReceipts[message.id].orEmpty()
+                    if (receipts.isNotEmpty()) {
+                        val latestReadAt = receipts.maxByOrNull { it.readAt }?.readAt.orEmpty()
+                        val readTime = runCatching {
+                            SimpleDateFormat("HH:mm", Locale.getDefault())
+                                .format(Date.from(java.time.Instant.parse(latestReadAt)))
+                        }.getOrDefault("")
+                        val receiptLabel = if (chat.isGroup) {
+                            "Прочитали: " + receipts.map { it.displayName }.distinct().joinToString(", ")
+                        } else {
+                            "✓✓ Прочитано"
+                        }
+                        Text(
+                            if (readTime.isBlank()) receiptLabel else "$receiptLabel · $readTime",
+                            color = Cyan,
+                            fontSize = 10.sp,
+                            maxLines = 2,
+                            modifier = Modifier.widthIn(max = 300.dp).padding(end = 8.dp, top = 2.dp)
+                        )
+                    }
+                }
                 }
             }
         }
