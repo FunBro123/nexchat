@@ -35,9 +35,17 @@ jobs:
           curl -fL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 "$MODEL_URL" -o /tmp/nexchat-asr-model/model.tar.bz2
           tar -xjf /tmp/nexchat-asr-model/model.tar.bz2 -C /tmp/nexchat-asr-model
           MODEL_DIR="$(dirname "$(find /tmp/nexchat-asr-model -type f -name encoder.int8.onnx -print -quit)")"
+          test -n "$MODEL_DIR"
           test -s "$MODEL_DIR/encoder.int8.onnx"
+          test -s "$MODEL_DIR/decoder.onnx"
+          test -s "$MODEL_DIR/joiner.int8.onnx"
+          test -s "$MODEL_DIR/tokens.txt"
+          # Reject truncated or wrong-variant model files before they enter the APK.
+          test "$(stat -c '%s' "$MODEL_DIR/encoder.int8.onnx")" -gt 20000000
+          test "$(stat -c '%s' "$MODEL_DIR/decoder.onnx")" -gt 1000000
+          test "$(stat -c '%s' "$MODEL_DIR/joiner.int8.onnx")" -gt 200000
+          test "$(stat -c '%s' "$MODEL_DIR/tokens.txt")" -gt 5000
           for name in encoder.int8.onnx decoder.onnx joiner.int8.onnx tokens.txt; do
-            test -s "$MODEL_DIR/$name"
             cp "$MODEL_DIR/$name" app/src/main/assets/asr-model/
           done
           if [ -s "$MODEL_DIR/LICENSE" ]; then
