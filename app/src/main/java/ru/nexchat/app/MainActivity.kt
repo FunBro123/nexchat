@@ -2383,142 +2383,179 @@ private fun CallScreen(
     onReject: () -> Unit,
     onHangup: () -> Unit
 ) {
-    Column(
-        Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(22.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween
+    val dark = Color(0xFF090E1C)
+    val card = Color(0xFF171F33)
+    val green = Color(0xFF27C995)
+    val red = Color(0xFFE65369)
+    Box(
+        Modifier.fillMaxSize().background(
+            Brush.verticalGradient(listOf(Color(0xFF182844), dark, Color(0xFF070B14)))
+        )
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(if (video) "Видеозвонок" else "Аудиозвонок", color = Cyan, fontSize = 13.sp)
-            Text(title, color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
-            Text(
-                if (incoming && !accepted) "Вам звонят" else status,
-                color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)
-            )
-        }
-        if (groupCall && accepted) {
-            Column(Modifier.fillMaxWidth().weight(1f).padding(vertical = 18.dp)) {
-                Text("Участники звонка", color = Cyan, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(groupParticipants, key = { it.userId }) { participant ->
-                        val isSelf = participant.userId == currentUserId
-                        val state = if (isSelf) "Вы в звонке" else groupPeerStates[participant.userId] ?: when (participant.status) {
-                            "invited" -> "Ожидает ответа"
-                            "joined" -> "Подключается…"
-                            "declined" -> "Отклонил приглашение"
-                            "missed" -> "Не ответил"
-                            "left" -> "Покинул звонок"
-                            else -> participant.status
-                        }
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Panel).padding(12.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(34.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Cyan))), contentAlignment = Alignment.Center) {
-                                    Text((groupMemberNames[participant.userId] ?: participant.userId).take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
-                                }
-                                Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                                    Text(if (isSelf) "Вы" else groupMemberNames[participant.userId] ?: "Участник ${participant.userId.take(6)}", color = Color.White, fontWeight = FontWeight.Medium)
-                                    Text(state, color = Muted, fontSize = 11.sp)
-                                }
-                                Box(Modifier.size(9.dp).clip(CircleShape).background(if (state == "Подключён" || state == "Вы в звонке") Green else Muted))
-                            }
-                            val participantTrack = groupRemoteTracks[participant.userId]
-                            if (video && participantTrack != null && eglContext != null) {
-                                Box(Modifier.fillMaxWidth().height(170.dp).padding(top = 10.dp).clip(RoundedCornerShape(14.dp)).background(Bg)) {
-                                    RemoteVideoSurface(participantTrack, eglContext, Modifier.fillMaxSize())
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        } else if (video && accepted) {
-            Box(
-                Modifier.fillMaxWidth().weight(1f).padding(vertical = 22.dp)
-                    .clip(RoundedCornerShape(24.dp)).background(Panel),
-                contentAlignment = Alignment.Center
-            ) {
-                if (remoteVideoTrack != null && eglContext != null) {
-                    RemoteVideoSurface(remoteVideoTrack, eglContext, Modifier.fillMaxSize())
-                } else {
-                    Text("Ожидаем видео собеседника…", color = Muted, fontSize = 13.sp)
-                }
-            }
-        } else {
-            Box(
-                Modifier.size(150.dp).clip(CircleShape).background(
-                    Brush.linearGradient(listOf(Accent, Cyan))
-                ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Default.Call, null, tint = Color.White, modifier = Modifier.size(64.dp))
-            }
-        }
-        if (incoming && !accepted) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Button(
-                    onClick = onReject,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB84658))
-                ) { Text("Отклонить") }
-                Button(
-                    onClick = onAccept,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF238D69))
-                ) { Text("Ответить") }
-            }
-        } else {
-            if (accepted) {
+        Column(
+            Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    if (groupCall) "ГРУППОВОЙ ЗВОНОК" else if (video) "ВИДЕОЗВОНОК" else "АУДИОЗВОНОК",
+                    color = Color(0xFF9DB4D8), fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = 2.sp
+                )
+                Text(
+                    title, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 10.dp)
+                )
                 Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    Modifier.padding(top = 10.dp).clip(CircleShape).background(Color(0x3327C995)).padding(horizontal = 13.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = onToggleMicrophone,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = if (microphoneEnabled) Color.White else Color(0xFFFF8795)
-                        )
-                    ) {
-                        Icon(
-                            Icons.Default.Mic,
-                            contentDescription = null
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(if (microphoneEnabled) "Микрофон" else "Выключен")
-                    }
-                    if (video) {
-                        OutlinedButton(
-                            onClick = onToggleCamera,
-                            modifier = Modifier.weight(1f),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = if (cameraEnabled) Color.White else Color(0xFFFF8795)
-                            )
-                        ) {
-                            Icon(
-                                Icons.Default.Videocam,
-                                contentDescription = null
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (cameraEnabled) "Камера" else "Выключена")
-                        }
-                    }
-                    OutlinedButton(
-                        onClick = onToggleLoudspeaker,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = if (loudspeakerEnabled) Cyan else Color.White
-                        )
-                    ) {
-                        Text(if (loudspeakerEnabled) "Динамик" else "Внутренний")
-                    }
+                    Box(Modifier.size(7.dp).clip(CircleShape).background(if (accepted) green else Color(0xFFFFC66D)))
+                    Text(
+                        if (incoming && !accepted) "Входящий вызов" else status,
+                        color = Color(0xFFD6E6F7), fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
                 }
             }
-            Button(
-                onClick = onHangup,
-                modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB84658))
-            ) { Text("Завершить звонок") }
+
+            if (groupCall && accepted) {
+                Column(Modifier.fillMaxWidth().weight(1f).padding(vertical = 18.dp)) {
+                    Text("УЧАСТНИКИ · ${groupParticipants.size}", color = Color(0xFF9DB4D8), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.4.sp)
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        items(groupParticipants, key = { it.userId }) { participant ->
+                            val isSelf = participant.userId == currentUserId
+                            val name = if (isSelf) "Вы" else groupMemberNames[participant.userId] ?: "Участник ${participant.userId.take(6)}"
+                            val state = if (isSelf) "Вы в звонке" else groupPeerStates[participant.userId] ?: when (participant.status) {
+                                "invited" -> "Ожидает ответа"
+                                "joined" -> "Подключается…"
+                                "declined" -> "Отклонил приглашение"
+                                "missed" -> "Не ответил"
+                                "left" -> "Покинул звонок"
+                                else -> participant.status
+                            }
+                            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(card).padding(14.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(Modifier.size(44.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Cyan))), contentAlignment = Alignment.Center) {
+                                        Text(name.take(1).uppercase(), color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                                        Text(name, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                        Text(state, color = Color(0xFF9DAAC0), fontSize = 12.sp)
+                                    }
+                                    Box(Modifier.size(9.dp).clip(CircleShape).background(if (state == "Подключён" || state == "Вы в звонке") green else Color(0xFF8794A9)))
+                                }
+                                val participantTrack = groupRemoteTracks[participant.userId]
+                                if (video && participantTrack != null && eglContext != null) {
+                                    Box(Modifier.fillMaxWidth().height(170.dp).padding(top = 10.dp).clip(RoundedCornerShape(16.dp)).background(dark)) {
+                                        RemoteVideoSurface(participantTrack, eglContext, Modifier.fillMaxSize())
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (video && accepted) {
+                Box(
+                    Modifier.fillMaxWidth().weight(1f).padding(vertical = 22.dp)
+                        .clip(RoundedCornerShape(28.dp)).background(card),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (remoteVideoTrack != null && eglContext != null) {
+                        RemoteVideoSurface(remoteVideoTrack, eglContext, Modifier.fillMaxSize())
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(Icons.Default.Videocam, null, tint = Color(0xFF9DB4D8), modifier = Modifier.size(42.dp))
+                            Text("Ожидаем видео собеседника…", color = Color(0xFFB5C2D5), fontSize = 13.sp, modifier = Modifier.padding(top = 12.dp))
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    Modifier.weight(1f).fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Box(
+                        Modifier.size(204.dp).clip(CircleShape).background(Color(0x2227C995)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(Modifier.size(166.dp).clip(CircleShape).background(Color(0x3327C995)), contentAlignment = Alignment.Center) {
+                            Box(
+                                Modifier.size(132.dp).clip(CircleShape).background(Brush.linearGradient(listOf(Accent, Cyan))),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(title.take(1).uppercase(), color = Color.White, fontSize = 54.sp, fontWeight = FontWeight.Light)
+                            }
+                        }
+                    }
+                    Text(
+                        if (incoming && !accepted) "Вам звонят" else if (accepted) "Соединение активно" else "Вызов",
+                        color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(top = 26.dp)
+                    )
+                    Text(if (video) "Видео и звук" else "Защищённый аудиозвонок", color = Color(0xFF9DAAC0), fontSize = 13.sp, modifier = Modifier.padding(top = 7.dp))
+                }
+            }
+
+            if (incoming && !accepted) {
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Button(
+                        onClick = onReject, modifier = Modifier.weight(1f).height(58.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = red)
+                    ) {
+                        Icon(Icons.Default.CallEnd, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Отклонить", fontWeight = FontWeight.SemiBold)
+                    }
+                    Button(
+                        onClick = onAccept, modifier = Modifier.weight(1f).height(58.dp),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = green)
+                    ) {
+                        Icon(Icons.Default.Call, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Ответить", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            } else {
+                if (accepted) {
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(card).padding(horizontal = 8.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(onClick = onToggleMicrophone, shape = CircleShape, colors = ButtonDefaults.outlinedButtonColors(contentColor = if (microphoneEnabled) Color.White else Color(0xFFFF8795))) {
+                            Icon(Icons.Default.Mic, contentDescription = null)
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (microphoneEnabled) "Микрофон" else "Выкл.")
+                        }
+                        if (video) {
+                            OutlinedButton(onClick = onToggleCamera, shape = CircleShape, colors = ButtonDefaults.outlinedButtonColors(contentColor = if (cameraEnabled) Color.White else Color(0xFFFF8795))) {
+                                Icon(Icons.Default.Videocam, contentDescription = null)
+                                Spacer(Modifier.width(5.dp))
+                                Text(if (cameraEnabled) "Камера" else "Выкл.")
+                            }
+                        }
+                        OutlinedButton(onClick = onToggleLoudspeaker, shape = CircleShape, colors = ButtonDefaults.outlinedButtonColors(contentColor = if (loudspeakerEnabled) Cyan else Color.White)) {
+                            Icon(Icons.Default.VolumeUp, contentDescription = null)
+                            Spacer(Modifier.width(5.dp))
+                            Text(if (loudspeakerEnabled) "Динамик" else "Телефон")
+                        }
+                    }
+                }
+                Button(
+                    onClick = onHangup, modifier = Modifier.fillMaxWidth().height(58.dp).padding(top = 4.dp),
+                    shape = RoundedCornerShape(20.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = red)
+                ) {
+                    Icon(Icons.Default.CallEnd, contentDescription = null)
+                    Spacer(Modifier.width(9.dp))
+                    Text("Завершить звонок", fontWeight = FontWeight.SemiBold)
+                }
+            }
         }
     }
 }
