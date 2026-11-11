@@ -2283,6 +2283,13 @@ private fun ChatScreen(
                             maxLines = 2,
                             modifier = Modifier.widthIn(max = 300.dp).padding(end = 8.dp, top = 2.dp)
                         )
+                    } else {
+                        Text(
+                            "Не прочитано",
+                            color = Muted,
+                            fontSize = 10.sp,
+                            modifier = Modifier.padding(end = 8.dp, top = 2.dp)
+                        )
                     }
                 }
                 }
