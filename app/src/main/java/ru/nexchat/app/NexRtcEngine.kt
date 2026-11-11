@@ -88,7 +88,8 @@ class NexRtcEngine(
             audioSource = factory!!.createAudioSource(audioConstraints)
             audioTrack = factory!!.createAudioTrack("nexchat-audio", audioSource)
             val iceServers = mutableListOf(
-                PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+                PeerConnection.IceServer.builder("stun:stun.nextcloud.com:443").createIceServer(),
+                PeerConnection.IceServer.builder("stun:stun.sipgate.net:3478").createIceServer()
             )
             val turnUrls = BuildConfig.NEXCHAT_TURN_URLS
                 .split(',', ';')
