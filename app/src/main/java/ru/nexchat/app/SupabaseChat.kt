@@ -279,7 +279,7 @@ object SupabaseChat {
                 connection.connectTimeout = 15000
                 connection.readTimeout = 30000
                 connection.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
-                connection.setRequestProperty("Authorization", "Bearer $uploadToken")
+                connection.setRequestProperty("Authorization", "Bearer $accessToken")
                 connection.setRequestProperty("Content-Type", mimeType)
                 connection.setRequestProperty("x-upsert", "true")
                 connection.outputStream.use { it.write(bytes) }
@@ -492,7 +492,7 @@ object SupabaseChat {
                 connection.connectTimeout = 15000
                 connection.readTimeout = 120000
                 connection.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
-                connection.setRequestProperty("Authorization", "Bearer $accessToken")
+                connection.setRequestProperty("Authorization", "Bearer $uploadToken")
                 connection.setRequestProperty("Content-Type", mimeType)
                 connection.setRequestProperty("x-upsert", "false")
                 if (contentLength > 0) connection.setFixedLengthStreamingMode(contentLength)
