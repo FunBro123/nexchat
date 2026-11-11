@@ -27,6 +27,21 @@ object SessionStore {
             .apply()
     }
 
+    /**
+     * Refreshes the rotating Supabase refresh token under one process-wide lock.
+     * The foreground UI and background service share this method to avoid
+     * racing refresh-token rotation.
+     */
+    @Synchronized
+    fun refresh(context: Context): AuthCallResult {
+        val saved = read(context)
+            ?: return AuthCallResult(false, "Сессия не найдена.", sessionExpired = true)
+        val result = SupabaseAuth.refresh(saved.refreshToken, saved.email)
+        val active = result.session
+        if (result.success && active != null) save(context, active)
+        return result
+    }
+
     fun clear(context: Context) {
         runCatching { preferences(context).edit().clear().apply() }
     }
