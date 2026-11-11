@@ -18,7 +18,8 @@ object SupabaseAuth {
 
     fun signUp(email: String, password: String): AuthCallResult {
         configError()?.let { return AuthCallResult(false, it) }
-        val result = post("/auth/v1/signup", JSONObject().put("email", email).put("password", password))
+        val normalizedEmail = email.trim().lowercase()
+        val result = post("/auth/v1/signup", JSONObject().put("email", normalizedEmail).put("password", password))
         if (!result.success) return result
         return if (result.session != null) result.copy(message = "Аккаунт создан. Вход выполнен.")
         else AuthCallResult(true, "Аккаунт создан. Проверь почту и подтверди адрес, затем войди.")
@@ -26,7 +27,8 @@ object SupabaseAuth {
 
     fun signIn(email: String, password: String): AuthCallResult {
         configError()?.let { return AuthCallResult(false, it) }
-        return post("/auth/v1/token?grant_type=password", JSONObject().put("email", email).put("password", password))
+        val normalizedEmail = email.trim().lowercase()
+        return post("/auth/v1/token?grant_type=password", JSONObject().put("email", normalizedEmail).put("password", password))
     }
 
     fun refresh(refreshToken: String, email: String): AuthCallResult {
@@ -87,6 +89,7 @@ object SupabaseAuth {
                     ?: json?.optString("error_description")?.takeIf { it.isNotBlank() }
                 val message = when {
                     status == 400 && detail?.contains("Email not confirmed", true) == true -> "Сначала подтверди адрес по письму из почты."
+                    status == 400 && detail?.contains("Invalid login credentials", true) == true -> "Неверная почта или пароль. Проверь адрес и раскладку клавиатуры. Если аккаунт ещё не создан — зарегистрируйся."
                     status == 400 || status == 422 -> detail ?: "Проверь почту, пароль и настройки Supabase."
                     status == 429 -> "Слишком много попыток. Подожди немного."
                     status in 500..599 -> "Сервис авторизации временно недоступен."
