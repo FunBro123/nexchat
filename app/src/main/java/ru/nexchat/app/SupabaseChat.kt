@@ -87,15 +87,31 @@ object SupabaseChat {
         }
     }
 
-    fun getUserOnlineStatus(accessToken: String, userId: String): ChatApiResult<Boolean> {
+    fun getUserPresenceText(accessToken: String, userId: String): ChatApiResult<String> {
         return try {
             if (userId.isBlank()) return ChatApiResult(false, message = "Не удалось определить собеседника.")
             val id = URLEncoder.encode(userId, "UTF-8")
             val (code, raw) = request("GET", "/rest/v1/profiles?select=last_seen_at&id=eq.$id&limit=1", accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
-                ?: return ChatApiResult(true, false)
-            ChatApiResult(true, presenceIsOnline(item.safeString("last_seen_at")))
+                ?: return ChatApiResult(true, "○ Не в сети")
+            val lastSeen = item.safeString("last_seen_at")
+            if (lastSeen.isBlank()) return ChatApiResult(true, "○ Не в сети")
+            val instant = Instant.parse(lastSeen)
+            if (instant.isAfter(Instant.now().minusSeconds(70))) {
+                ChatApiResult(true, "● В сети")
+            } else {
+                val local = instant.atZone(java.time.ZoneId.systemDefault())
+                val now = java.time.ZonedDateTime.now()
+                val label = when {
+                    local.toLocalDate() == now.toLocalDate() ->
+                        "Был(а) сегодня в " + local.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    local.toLocalDate() == now.toLocalDate().minusDays(1) ->
+                        "Был(а) вчера в " + local.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm"))
+                    else -> "Был(а) " + local.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm"))
+                }
+                ChatApiResult(true, label)
+            }
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось проверить статус пользователя.")
         }
