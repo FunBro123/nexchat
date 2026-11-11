@@ -2551,7 +2551,7 @@ private fun CallScreen(
                     shape = RoundedCornerShape(20.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = red)
                 ) {
-                    Icon(Icons.Default.CallEnd, contentDescription = null)
+                    Text("×", fontSize = 26.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.width(9.dp))
                     Text("Завершить звонок", fontWeight = FontWeight.SemiBold)
                 }
