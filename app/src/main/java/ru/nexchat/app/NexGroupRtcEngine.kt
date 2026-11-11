@@ -77,7 +77,8 @@ class NexGroupRtcEngine(
 
     private fun iceServers(): List<PeerConnection.IceServer> {
         val servers = mutableListOf(
-            PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer()
+            PeerConnection.IceServer.builder("stun:stun.nextcloud.com:443").createIceServer(),
+            PeerConnection.IceServer.builder("stun:stun.sipgate.net:3478").createIceServer()
         )
         val urls = BuildConfig.NEXCHAT_TURN_URLS.split(',', ';')
             .map { it.trim() }
