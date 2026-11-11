@@ -1939,14 +1939,14 @@ private fun ChatScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var peerOnline by remember(chat.id) { mutableStateOf(chat.isOnline) }
+    var peerStatusText by remember(chat.id) { mutableStateOf(if (chat.isOnline) "● В сети" else "○ Не в сети") }
     LaunchedEffect(chat.peerUserId, accessToken) {
         val peerId = chat.peerUserId ?: return@LaunchedEffect
         while (true) {
             val status = withContext(Dispatchers.IO) {
-                SupabaseChat.getUserOnlineStatus(accessToken, peerId)
+                SupabaseChat.getUserPresenceText(accessToken, peerId)
             }
-            if (status.success) peerOnline = status.value == true
+            if (status.success) peerStatusText = status.value.orEmpty()
             delay(15_000L)
         }
     }
@@ -2108,8 +2108,8 @@ private fun ChatScreen(
             Column(Modifier.weight(1f).padding(start = 10.dp)) {
                 Text(chat.title, color = Color.White, fontWeight = FontWeight.SemiBold)
                 Text(
-                    if (chat.isGroup) "Групповой чат" else if (peerOnline) "● В сети" else "○ Не в сети",
-                    color = if (chat.isGroup || peerOnline) Green else Muted,
+                    if (chat.isGroup) "Групповой чат" else peerStatusText,
+                    color = if (chat.isGroup || peerStatusText.startsWith("●")) Green else Muted,
                     fontSize = 10.sp
                 )
             }
