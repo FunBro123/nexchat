@@ -52,6 +52,21 @@ jobs:
             cp "$MODEL_DIR/LICENSE" app/src/main/assets/asr-model/LICENSE
           fi
           du -h app/src/main/assets/asr-model/*
+      - name: Validate required API configuration
+        env:
+          SUPABASE_URL: https://nexchat-main.layero.app
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SUPABASE_URL:-}" ]; then
+            echo "::error::SUPABASE_URL is empty."
+            exit 1
+          fi
+          if [ -z "${SUPABASE_ANON_KEY:-}" ]; then
+            echo "::error::SUPABASE_ANON_KEY is empty or unavailable to this workflow. Check the repository Actions secret."
+            exit 1
+          fi
+          echo "API configuration is present. Secret value is hidden."
       - name: Build debug APK
         env:
           # All app HTTP traffic must pass through the Layero API proxy.
