@@ -9,7 +9,23 @@ val supabaseKey = providers.gradleProperty("SUPABASE_ANON_KEY").orElse(providers
 val turnUrls = providers.gradleProperty("NEXCHAT_TURN_URLS").orElse(providers.environmentVariable("NEXCHAT_TURN_URLS")).getOrElse("")
 val turnUsername = providers.gradleProperty("NEXCHAT_TURN_USERNAME").orElse(providers.environmentVariable("NEXCHAT_TURN_USERNAME")).getOrElse("")
 val turnCredential = providers.gradleProperty("NEXCHAT_TURN_CREDENTIAL").orElse(providers.environmentVariable("NEXCHAT_TURN_CREDENTIAL")).getOrElse("")
-fun buildConfigString(value: String) = "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+
+fun buildConfigString(value: String): String = buildString {
+    append('"')
+    value.forEach { ch ->
+        when (ch) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            '\b' -> append("\\b")
+            '\u000C' -> append("\\f")
+            else -> if (ch.code < 0x20) append("\\u%04x".format(ch.code)) else append(ch)
+        }
+    }
+    append('"')
+}
 
 android {
     namespace = "ru.nexchat.app"
