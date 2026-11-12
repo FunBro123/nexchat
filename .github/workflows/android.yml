@@ -54,7 +54,8 @@ jobs:
           du -h app/src/main/assets/asr-model/*
       - name: Build debug APK
         env:
-          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          # All app HTTP traffic must pass through the Layero API proxy.
+          SUPABASE_URL: https://nexchat-main.layero.app
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
           NEXCHAT_TURN_URLS: ${{ secrets.NEXCHAT_TURN_URLS }}
           NEXCHAT_TURN_USERNAME: ${{ secrets.NEXCHAT_TURN_USERNAME }}
