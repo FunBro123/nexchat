@@ -42,6 +42,25 @@ android {
         buildConfigField("String", "NEXCHAT_TURN_USERNAME", buildConfigString(turnUsername))
         buildConfigField("String", "NEXCHAT_TURN_CREDENTIAL", buildConfigString(turnCredential))
     }
+    signingConfigs {
+        create("release") {
+            val releaseStorePath = System.getenv("NEXCHAT_RELEASE_STORE_FILE")
+            storeFile = if (releaseStorePath.isNullOrBlank()) {
+                file("missing-release-key.jks")
+            } else {
+                file(releaseStorePath)
+            }
+            storePassword = System.getenv("NEXCHAT_RELEASE_STORE_PASSWORD")
+            keyAlias = System.getenv("NEXCHAT_RELEASE_KEY_ALIAS")
+            keyPassword = System.getenv("NEXCHAT_RELEASE_KEY_PASSWORD")
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
