@@ -30,7 +30,7 @@ jobs:
       - name: Download bundled Russian speech model
         run: |
           set -euo pipefail
-          MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-small-zipformer-ru-2024-09-18.tar.bz2"
+          MODEL_URL="https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-ru-int8-2025-04-20.tar.bz2"
           mkdir -p /tmp/nexchat-asr-model app/src/main/assets/asr-model
           curl -fL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 600 "$MODEL_URL" -o /tmp/nexchat-asr-model/model.tar.bz2
           tar -xjf /tmp/nexchat-asr-model/model.tar.bz2 -C /tmp/nexchat-asr-model
@@ -41,7 +41,7 @@ jobs:
           test -s "$MODEL_DIR/joiner.int8.onnx"
           test -s "$MODEL_DIR/tokens.txt"
           # Reject truncated or wrong-variant model files before they enter the APK.
-          test "$(stat -c '%s' "$MODEL_DIR/encoder.int8.onnx")" -gt 20000000
+          test "$(stat -c '%s' "$MODEL_DIR/encoder.int8.onnx")" -gt 60000000
           test "$(stat -c '%s' "$MODEL_DIR/decoder.onnx")" -gt 1000000
           test "$(stat -c '%s' "$MODEL_DIR/joiner.int8.onnx")" -gt 200000
           test "$(stat -c '%s' "$MODEL_DIR/tokens.txt")" -gt 5000
