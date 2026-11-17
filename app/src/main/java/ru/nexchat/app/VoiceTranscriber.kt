@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
+import com.k2fsa.sherpa.onnx.FeatureConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
@@ -31,7 +32,7 @@ import kotlin.math.min
  * Audio is decoded locally and is never sent to a transcription API.
  */
 object VoiceTranscriber {
-    private const val MODEL_DIR = "nexchat-small-zipformer-ru-2024-09-18-v2"
+    private const val MODEL_DIR = "nexchat-zipformer-ru-int8-2025-04-20-v1"
     private const val TARGET_SAMPLE_RATE = 16000
     private const val MAX_AUDIO_BYTES = 30L * 1024L * 1024L
 
@@ -89,7 +90,10 @@ object VoiceTranscriber {
             numThreads = min(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1),
             modelType = "transducer",
         )
-        val recognizer = OfflineRecognizer(config = OfflineRecognizerConfig(modelConfig = modelConfig))
+        val recognizer = OfflineRecognizer(config = OfflineRecognizerConfig(
+            featConfig = FeatureConfig(sampleRate = TARGET_SAMPLE_RATE, featureDim = 80),
+            modelConfig = modelConfig
+        ))
         cachedRecognizer = recognizer
         cachedRecognizerPath = modelPath
         return recognizer
