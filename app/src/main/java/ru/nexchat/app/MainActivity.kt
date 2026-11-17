@@ -2978,7 +2978,8 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                         if (player === exo) player = null
                                     }
                                 })
-                                val mediaItem = androidx.media3.common.MediaItem.fromUri(Uri.fromFile(localAudio))                                exo.setMediaItem(mediaItem)
+                                val mediaItem = androidx.media3.common.MediaItem.fromUri(Uri.fromFile(localAudio))
+                                exo.setMediaItem(mediaItem)
                                 exo.prepare()
                                 exo.playWhenReady = true
                                 scope.launch {
@@ -2986,7 +2987,7 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                     if (player === exo && exo.playbackState == androidx.media3.common.Player.STATE_BUFFERING) {
                                         loading = false
                                         playing = false
-                                        error = "Аудио не поступает от сервера за 30 секунд. Попробуй ещё раз."
+                                        error = "Не удалось подготовить аудио за 30 секунд. Попробуй ещё раз."
                                         runCatching { exo.stop(); exo.release() }
                                         player = null
                                     }
