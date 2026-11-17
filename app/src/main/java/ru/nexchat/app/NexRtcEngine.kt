@@ -21,6 +21,7 @@ import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoSource
 import org.webrtc.VideoTrack
+import org.webrtc.audio.JavaAudioDeviceModule
 
 /**
  * Peer-to-peer WebRTC media engine. Signaling is transported separately by SupabaseChat.
@@ -35,6 +36,7 @@ class NexRtcEngine(
     private val appContext = context.applicationContext
     private val eglBase = EglBase.create()
     private var factory: PeerConnectionFactory? = null
+    private var audioDeviceModule: JavaAudioDeviceModule? = null
     private var peer: PeerConnection? = null
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
@@ -82,11 +84,22 @@ class NexRtcEngine(
                 .setEnableInternalTracer(false)
                 .createInitializationOptions()
             PeerConnectionFactory.initialize(init)
-            factory = PeerConnectionFactory.builder().createPeerConnectionFactory()
+            // Use Android's voice-communication audio path explicitly for capture and playout.
+            audioDeviceModule = JavaAudioDeviceModule.builder(appContext)
+                .setAudioSource(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION)
+                .setUseHardwareAcousticEchoCanceler(true)
+                .setUseHardwareNoiseSuppressor(true)
+                .createAudioDeviceModule()
+            factory = PeerConnectionFactory.builder()
+                .setAudioDeviceModule(audioDeviceModule)
+                .createPeerConnectionFactory()
 
             val audioConstraints = MediaConstraints()
             audioSource = factory!!.createAudioSource(audioConstraints)
-            audioTrack = factory!!.createAudioTrack("nexchat-audio", audioSource)
+            audioTrack = factory!!.createAudioTrack("nexchat-audio", audioSource).apply {
+                setEnabled(true)
+                setVolume(1.0)
+            }
             val iceServers = mutableListOf(
                 PeerConnection.IceServer.builder("stun:stun.nextcloud.com:443").createIceServer(),
                 PeerConnection.IceServer.builder("stun:stun.sipgate.net:3478").createIceServer()
@@ -292,8 +305,9 @@ class NexRtcEngine(
         override fun onAddTrack(receiver: RtpReceiver?, mediaStreams: Array<org.webrtc.MediaStream>?) {
             when (val track = receiver?.track()) {
                 is AudioTrack -> {
-                    // Remote audio must be enabled on the receiving peer as well.
+                    // Explicitly unmute and restore full playout volume on the receiving peer.
                     track.setEnabled(true)
+                    track.setVolume(1.0)
                 }
                 is VideoTrack -> {
                     track.setEnabled(true)
@@ -322,6 +336,8 @@ class NexRtcEngine(
         runCatching { peer?.close() }
         runCatching { peer?.dispose() }
         runCatching { factory?.dispose() }
+        runCatching { audioDeviceModule?.release() }
+        audioDeviceModule = null
         runCatching { textureHelper?.dispose() }
         runCatching { eglBase.release() }
         cameraCapturer = null
