@@ -554,6 +554,50 @@ object SupabaseChat {
         }
     }
 
+    fun downloadChatMediaForPlayback(context: Context, signedUrl: String, messageId: String): ChatApiResult<java.io.File> {
+        var output: java.io.File? = null
+        return try {
+            require(signedUrl.startsWith("https://")) { "Небезопасная ссылка на аудио." }
+            val safeId = messageId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+            val cacheDir = java.io.File(context.cacheDir, "voice-playback").apply { mkdirs() }
+            output = java.io.File(cacheDir, "$safeId.m4a")
+            output!!.delete()
+            val connection = (URL(signedUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 20000
+                readTimeout = 120000
+                instanceFollowRedirects = true
+                requestMethod = "GET"
+            }
+            try {
+                if (connection.responseCode !in 200..299) {
+                    throw java.io.IOException("Не удалось загрузить голосовое сообщение (HTTP ${connection.responseCode}).")
+                }
+                val length = connection.contentLengthLong
+                if (length > 50L * 1024L * 1024L) throw java.io.IOException("Голосовое сообщение больше 50 МБ.")
+                connection.inputStream.use { input ->
+                    java.io.FileOutputStream(output!!).use { target ->
+                        val buffer = ByteArray(32 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 50L * 1024L * 1024L) throw java.io.IOException("Голосовое сообщение больше 50 МБ.")
+                            target.write(buffer, 0, count)
+                        }
+                    }
+                }
+            } finally {
+                connection.disconnect()
+            }
+            if (output!!.length() <= 0L) throw java.io.IOException("Сервер вернул пустое аудио.")
+            ChatApiResult(true, output)
+        } catch (error: Exception) {
+            output?.delete()
+            ChatApiResult(false, message = error.message?.takeIf { it.isNotBlank() } ?: "Не удалось загрузить аудио.")
+        }
+    }
+
     fun deleteMessage(accessToken: String, chatId: String, message: NexMessage): ChatApiResult<Boolean> {
         return try {
             val id = URLEncoder.encode(message.id, "UTF-8")
