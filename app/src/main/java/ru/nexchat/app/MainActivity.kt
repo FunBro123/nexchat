@@ -2612,7 +2612,7 @@ private fun CallScreen(
                         }
                     }
                     Text(
-                        if (incoming && !accepted) "Вам звонят" else if (accepted) "Соединение активно" else "Вызов",
+                        if (incoming && !accepted) "Вам звонят" else if (!accepted) "Вызов" else if (callWasConnected) "Соединение активно" else if (callStatus.startsWith("Не удалось") || callStatus.startsWith("Ошибка") || callStatus.startsWith("Соединение прервано")) "Нет соединения" else "Устанавливаем соединение…",
                         color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 26.dp)
                     )
