@@ -2931,11 +2931,14 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                     signed.value ?: throw IllegalStateException("Не удалось получить ссылку на аудио.")
                                 }.also { signedAudioUrl = it }
 
-                                // Stream the voice note directly from Supabase.
-                                // Do not download the entire file before starting playback:
-                                // ExoPlayer buffers only the data it needs and starts as soon
-                                // as the first playable audio segment is available.
-                                // Explicit HTTP source and small startup buffer for Supabase voice URLs.
+                                // Download the short voice note to app cache first.
+                                // This avoids indefinite ExoPlayer buffering through the API proxy.
+                                loading = true
+                                val localAudio = withContext(Dispatchers.IO) {
+                                    val downloaded = SupabaseChat.downloadChatMediaForPlayback(context, audioUrl, message.id)
+                                    if (!downloaded.success) throw IllegalStateException(downloaded.message)
+                                    downloaded.value ?: throw IllegalStateException("Не удалось сохранить аудио для воспроизведения.")
+                                }
                                 val httpFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
                                     .setConnectTimeoutMs(15000)
                                     .setReadTimeoutMs(30000)
@@ -2975,11 +2978,7 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                         if (player === exo) player = null
                                     }
                                 })
-                                val mediaItem = androidx.media3.common.MediaItem.Builder()
-                                    .setUri(audioUrl)
-                                    .setMimeType("audio/mp4")
-                                    .build()
-                                exo.setMediaItem(mediaItem)
+                                val mediaItem = androidx.media3.common.MediaItem.fromUri(Uri.fromFile(localAudio))                                exo.setMediaItem(mediaItem)
                                 exo.prepare()
                                 exo.playWhenReady = true
                                 scope.launch {
