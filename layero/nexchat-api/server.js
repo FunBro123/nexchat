@@ -5,6 +5,8 @@ const SUPABASE_ORIGIN = "https://dczdjaqehqaashdkpnqh.supabase.co";
 const ALLOWED_PREFIXES = ["/auth/v1/", "/rest/v1/", "/storage/v1/"];
 const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const PORT = Number(process.env.PORT || 3000);
+const SUPABASE_PUBLIC_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "";
+const CORS_HEADERS = "authorization, apikey, content-type, prefer, x-upsert, range, x-client-info, x-supabase-api-version, accept-profile, content-profile, content-range, cache-control, x-nexchat-client";
 
 function sendJson(res, status, value) {
   const body = JSON.stringify(value);
@@ -14,7 +16,7 @@ function sendJson(res, status, value) {
     "cache-control": "no-store",
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS",
-    "access-control-allow-headers": "authorization, apikey, content-type, prefer, x-upsert, range",
+    "access-control-allow-headers": CORS_HEADERS,
     "access-control-expose-headers": "content-range, x-nexchat-api",
     "access-control-max-age": "86400"
   });
@@ -28,10 +30,15 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(204, {
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS",
-      "access-control-allow-headers": "authorization, apikey, content-type, prefer, x-upsert, range",
+      "access-control-allow-headers": CORS_HEADERS,
       "access-control-max-age": "86400"
     });
     return res.end();
+  }
+
+  if (url.pathname === "/config") {
+    if (!SUPABASE_PUBLIC_KEY) return sendJson(res, 503, { error: "NEXCHAT public Supabase key is not configured" });
+    return sendJson(res, 200, { supabaseUrl: SUPABASE_ORIGIN, supabaseKey: SUPABASE_PUBLIC_KEY });
   }
 
   if (url.pathname === "/" || url.pathname === "/health") {
@@ -79,7 +86,7 @@ const server = http.createServer(async (req, res) => {
     responseHeaders.set("cache-control", "no-store");
     responseHeaders.set("access-control-allow-origin", "*");
     responseHeaders.set("access-control-allow-methods", "GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS");
-    responseHeaders.set("access-control-allow-headers", "authorization, apikey, content-type, prefer, x-upsert, range");
+    responseHeaders.set("access-control-allow-headers", CORS_HEADERS);
     responseHeaders.set("access-control-expose-headers", "content-range, x-nexchat-api");
     responseHeaders.set("x-nexchat-api", "0.1.0");
 
