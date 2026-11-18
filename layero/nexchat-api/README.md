@@ -17,8 +17,10 @@ This folder contains a Node.js proxy intended for deployment on Layero's permane
 2. Set the project root/directory to `layero/nexchat-api`.
 3. Select the Free plan and ensure no paid add-ons or overage billing are enabled.
 4. Deploy the project.
-5. Open the generated `*.layero.app/health` URL. Expected JSON includes `"status":"online"`.
-6. Test `/auth/v1/health` before changing the Android app configuration.
+5. In the Layero service settings, add an environment variable named `SUPABASE_ANON_KEY` and set its value to the project's public Supabase `anon` key (or use `SUPABASE_PUBLISHABLE_KEY` for a `sb_publishable_...` key). This is a public client key, not a password. Never use `service_role` or `sb_secret`.
+6. Open the generated `*.layero.app/health` URL. Expected JSON includes `"status":"online"`.
+7. Open `*.layero.app/config`. It should return JSON containing `supabaseKey` (the public key). Do not share this response as a secret; the key is intended for public clients.
+8. Test `/auth/v1/health` before changing the Android app configuration.
 
 No secrets are required by this proxy. Do not add a Supabase service-role key.
 
