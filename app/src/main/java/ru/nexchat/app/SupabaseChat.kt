@@ -544,10 +544,21 @@ object SupabaseChat {
                 JSONObject().put("expiresIn", 3600).toString())
             if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
             else {
-                val signed = JSONObject(raw).optString("signedURL")
-                val absolute = if (signed.startsWith("http")) signed else BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1" + signed
-                if (signed.isBlank()) ChatApiResult(false, message = "Не удалось получить ссылку на файл.")
-                else ChatApiResult(true, absolute)
+                val signed = JSONObject(raw).optString("signedURL").trim()
+                val base = BuildConfig.SUPABASE_URL.trimEnd('/')
+                val absolute = when {
+                    signed.startsWith("https://") -> signed
+                    signed.startsWith("http://") -> ""
+                    signed.startsWith("/storage/v1/") -> base + signed
+                    signed.startsWith("/") -> base + "/storage/v1" + signed
+                    signed.isNotBlank() -> base + "/storage/v1/" + signed
+                    else -> ""
+                }
+                if (absolute.isBlank()) {
+                    ChatApiResult(false, message = "Сервер вернул некорректную защищённую ссылку на файл.")
+                } else {
+                    ChatApiResult(true, absolute)
+                }
             }
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось получить защищённую ссылку на файл.")
