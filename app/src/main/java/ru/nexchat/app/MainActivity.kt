@@ -506,7 +506,7 @@ private fun NexChatApp() {
             },
             onState = {
                 callStatus = it
-                if (it == "Соединение установлено" && !callWasConnected) {
+                if (it == "Медиаканал готов" && !callWasConnected) {
                     callWasConnected = true
                     callStartedAtMillis = System.currentTimeMillis()
                 }
