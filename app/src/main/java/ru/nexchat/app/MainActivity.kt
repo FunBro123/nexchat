@@ -1940,6 +1940,37 @@ private fun ChatScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var groupRoster by remember(chat.id) { mutableStateOf(emptyList<NexGroupMember>()) }
+    var typingCount by remember(chat.id) { mutableIntStateOf(0) }
+    var reactionCounts by remember(chat.id) { mutableStateOf<Map<String, Map<String, Int>>>(emptyMap()) }
+    val messageIdsForReactions = messages.joinToString(",") { it.id }
+    LaunchedEffect(chat.id, accessToken) {
+        if (chat.isGroup) {
+            while (true) {
+                val roster = withContext(Dispatchers.IO) { SupabaseChat.listGroupMembers(accessToken, chat.id) }
+                if (roster.success) groupRoster = roster.value.orEmpty()
+                delay(20_000L)
+            }
+        } else groupRoster = emptyList()
+    }
+    LaunchedEffect(chat.id, accessToken, currentUserId, draft) {
+        if (draft.isNotBlank()) withContext(Dispatchers.IO) { SupabaseChat.publishTyping(accessToken, chat.id, currentUserId) }
+        else withContext(Dispatchers.IO) { SupabaseChat.clearTyping(accessToken, chat.id, currentUserId) }
+    }
+    LaunchedEffect(chat.id, accessToken, currentUserId) {
+        while (true) {
+            val status = withContext(Dispatchers.IO) { SupabaseChat.loadTypingUsers(accessToken, chat.id, currentUserId) }
+            if (status.success) typingCount = status.value ?: 0
+            delay(3_000L)
+        }
+    }
+    LaunchedEffect(chat.id, accessToken, messageIdsForReactions) {
+        while (true) {
+            val result = withContext(Dispatchers.IO) { SupabaseChat.loadMessageReactions(accessToken, messages.map { it.id }) }
+            if (result.success) reactionCounts = result.value.orEmpty()
+            delay(8_000L)
+        }
+    }
     var peerStatusText by remember(chat.id) { mutableStateOf(if (chat.isOnline) "● В сети" else "○ Не в сети") }
     LaunchedEffect(chat.peerUserId, accessToken) {
         val peerId = chat.peerUserId ?: return@LaunchedEffect
@@ -2163,6 +2194,14 @@ private fun ChatScreen(
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
+        if (chat.isGroup && groupRoster.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
+                Text("Участники · ${groupRoster.size}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(groupRoster.joinToString(" · ") { it.displayName.ifBlank { it.username } }, color = Muted, fontSize = 10.sp, maxLines = 2)
+            }
+            HorizontalDivider(color = Color(0xFF1B2638))
+        }
+        if (typingCount > 0) Text(if (typingCount == 1) "Собеседник печатает…" else "Участники печатают…", color = Cyan, fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 5.dp))
         if (callNotice.isNotBlank()) {
             Text(
                 callNotice,
@@ -2260,6 +2299,23 @@ private fun ChatScreen(
                             contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
                         ) {
                             Text("Удалить", color = Color(0xFFFF9292), fontSize = 10.sp)
+                        }
+                    }
+                }
+                val reactions = reactionCounts[message.id].orEmpty()
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start) {
+                    listOf("❤️", "👍", "😂", "😮", "😢", "🔥").forEach { emoji ->
+                        val count = reactions[emoji] ?: 0
+                        TextButton(onClick = {
+                            scope.launch {
+                                val changed = withContext(Dispatchers.IO) { SupabaseChat.toggleMessageReaction(accessToken, message.id, currentUserId, emoji) }
+                                if (changed.success) {
+                                    val refreshed = withContext(Dispatchers.IO) { SupabaseChat.loadMessageReactions(accessToken, messages.map { it.id }) }
+                                    if (refreshed.success) reactionCounts = refreshed.value.orEmpty()
+                                }
+                            }
+                        }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp), modifier = Modifier.height(27.dp)) {
+                            Text(if (count > 0) "$emoji $count" else emoji, fontSize = 11.sp, color = if (count > 0) Cyan else Muted)
                         }
                     }
                 }
