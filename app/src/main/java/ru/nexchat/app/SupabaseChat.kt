@@ -118,6 +118,115 @@ object SupabaseChat {
         }.getOrDefault(false)
     }
 
+
+    fun loadMessageReactions(accessToken: String, messageIds: List<String>): ChatApiResult<Map<String, Map<String, Int>>> {
+        return try {
+            if (messageIds.isEmpty()) return ChatApiResult(true, emptyMap())
+            val ids = messageIds.distinct().joinToString(",")
+            val query = "/rest/v1/message_reactions?select=message_id,emoji&message_id=in.($ids)"
+            val (code, raw) = request("GET", query, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val result = mutableMapOf<String, MutableMap<String, Int>>()
+            val rows = JSONArray(raw)
+            for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val messageId = row.safeString("message_id")
+                val emoji = row.safeString("emoji")
+                if (messageId.isNotBlank() && emoji.isNotBlank()) {
+                    val counts = result.getOrPut(messageId) { mutableMapOf() }
+                    counts[emoji] = (counts[emoji] ?: 0) + 1
+                }
+            }
+            ChatApiResult(true, result)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить реакции.")
+        }
+    }
+
+    fun toggleMessageReaction(accessToken: String, messageId: String, userId: String, emoji: String): ChatApiResult<Boolean> {
+        return try {
+            val mid = URLEncoder.encode(messageId, "UTF-8")
+            val uid = URLEncoder.encode(userId, "UTF-8")
+            val em = URLEncoder.encode(emoji, "UTF-8")
+            val (checkCode, existing) = request(
+                "GET",
+                "/rest/v1/message_reactions?select=message_id&message_id=eq.$mid&user_id=eq.$uid&emoji=eq.$em&limit=1",
+                accessToken
+            )
+            if (checkCode !in 200..299) return ChatApiResult(false, message = errorMessage(checkCode, existing))
+            if (JSONArray(existing).length() > 0) {
+                val (code, raw) = request(
+                    "DELETE",
+                    "/rest/v1/message_reactions?message_id=eq.$mid&user_id=eq.$uid&emoji=eq.$em",
+                    accessToken,
+                    prefer = "return=minimal"
+                )
+                if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+                else ChatApiResult(true, false)
+            } else {
+                val body = JSONObject().put("message_id", messageId).put("user_id", userId).put("emoji", emoji).toString()
+                val (code, raw) = request("POST", "/rest/v1/message_reactions", accessToken, body, "return=minimal")
+                if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+                else ChatApiResult(true, true)
+            }
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось изменить реакцию.")
+        }
+    }
+
+    fun publishTyping(accessToken: String, chatId: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject()
+                .put("chat_id", chatId)
+                .put("user_id", userId)
+                .put("updated_at", Instant.now().toString())
+                .put("expires_at", Instant.now().plusSeconds(8).toString())
+                .toString()
+            val (code, raw) = request(
+                "POST",
+                "/rest/v1/chat_typing?on_conflict=chat_id,user_id",
+                accessToken,
+                body,
+                "resolution=merge-duplicates,return=minimal"
+            )
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось обновить статус набора текста.")
+        }
+    }
+
+    fun clearTyping(accessToken: String, chatId: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val user = URLEncoder.encode(userId, "UTF-8")
+            val (code, raw) = request(
+                "DELETE",
+                "/rest/v1/chat_typing?chat_id=eq.$chat&user_id=eq.$user",
+                accessToken,
+                prefer = "return=minimal"
+            )
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось сбросить статус набора текста.")
+        }
+    }
+
+    fun loadTypingUsers(accessToken: String, chatId: String, currentUserId: String): ChatApiResult<Int> {
+        return try {
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val now = URLEncoder.encode(Instant.now().toString(), "UTF-8")
+            val me = URLEncoder.encode(currentUserId, "UTF-8")
+            val path = "/rest/v1/chat_typing?select=user_id&chat_id=eq.$chat&expires_at=gt.$now&user_id=neq.$me"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else ChatApiResult(true, JSONArray(raw).length())
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось проверить набор текста.")
+        }
+    }
+
     fun updateLastSeen(accessToken: String, userId: String): ChatApiResult<Boolean> {
         return try {
             if (userId.isBlank()) return ChatApiResult(false, message = "Не удалось определить пользователя.")
