@@ -47,12 +47,12 @@ jobs:
       - name: Commit generated public config
         run: |
           set -euo pipefail
-          if git diff --quiet -- web/config.js; then
+          git add web/config.js
+          if git diff --cached --quiet -- web/config.js; then
             echo "Public config is already up to date."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add web/config.js
           git commit -m "Generate NEXCHAT web public config"
           git push
