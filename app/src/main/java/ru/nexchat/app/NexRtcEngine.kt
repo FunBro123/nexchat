@@ -45,6 +45,17 @@ class NexRtcEngine(
     private var cameraCapturer: CameraVideoCapturer? = null
     private var textureHelper: SurfaceTextureHelper? = null
     private var remoteVideo: VideoTrack? = null
+    private var remoteAudioTrackReceived = false
+    private var iceTransportConnected = false
+
+    private fun updateMediaConnectionState() {
+        if (closed) return
+        if (iceTransportConnected && remoteAudioTrackReceived) {
+            onState("Медиаканал готов")
+        } else if (iceTransportConnected) {
+            onState("Сетевой канал установлен; ожидаем аудиопоток…")
+        }
+    }
     private var closed = false
     private val callAudioRoute = CallAudioRoute(appContext)
     private var videoEnabled = false
@@ -250,10 +261,15 @@ class NexRtcEngine(
     private val observer = object : PeerConnection.Observer {
         override fun onSignalingChange(state: PeerConnection.SignalingState?) {}
         override fun onIceConnectionChange(state: PeerConnection.IceConnectionState?) {
+            iceTransportConnected = state == PeerConnection.IceConnectionState.CONNECTED || state == PeerConnection.IceConnectionState.COMPLETED
+            if (iceTransportConnected) {
+                updateMediaConnectionState()
+                return
+            }
             onState(when (state) {
-                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> "Соединение установлено"
+                PeerConnection.IceConnectionState.CONNECTED, PeerConnection.IceConnectionState.COMPLETED -> "Сетевой канал установлен; ожидаем аудиопоток…"
                 PeerConnection.IceConnectionState.CHECKING -> "Устанавливаем соединение…"
-                PeerConnection.IceConnectionState.DISCONNECTED -> "Соединение прервано"
+                PeerConnection.IceConnectionState.DISCONNECTED -> "Сетевое соединение прервано"
                 PeerConnection.IceConnectionState.FAILED -> {
                     val relayHint = if (relayCandidateCount == 0) {
                         " TURN-кандидат не обнаружен."
@@ -288,7 +304,8 @@ class NexRtcEngine(
         override fun onAddStream(stream: org.webrtc.MediaStream?) {
             // Explicitly enable remote audio: some devices/builds deliver the legacy
             // MediaStream callback even when onAddTrack is also implemented.
-            stream?.audioTracks?.forEach { track -> track.setEnabled(true) }
+            stream?.audioTracks?.forEach { track -> track.setEnabled(true); track.setVolume(1.0); remoteAudioTrackReceived = true }
+            updateMediaConnectionState()
             val track = stream?.videoTracks?.firstOrNull()
             if (track != null) {
                 track.setEnabled(true)
@@ -308,6 +325,8 @@ class NexRtcEngine(
                     // Explicitly unmute and restore full playout volume on the receiving peer.
                     track.setEnabled(true)
                     track.setVolume(1.0)
+                    remoteAudioTrackReceived = true
+                    updateMediaConnectionState()
                 }
                 is VideoTrack -> {
                     track.setEnabled(true)
@@ -327,6 +346,8 @@ class NexRtcEngine(
         callAudioRoute.stop()
         onRemoteVideo(null)
         pendingIce.clear()
+        remoteAudioTrackReceived = false
+        iceTransportConnected = false
         runCatching { cameraCapturer?.stopCapture() }
         runCatching { cameraCapturer?.dispose() }
         runCatching { videoTrack?.dispose() }
