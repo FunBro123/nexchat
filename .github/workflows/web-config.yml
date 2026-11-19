@@ -39,7 +39,7 @@ jobs:
             supabaseKey: process.env.SUPABASE_ANON_KEY
           };
           fs.writeFileSync('web/config.js',
-            'window.NEXCHAT_SUPABASE_CONFIG = ' + JSON.stringify(config) + ';\\n',
+            'window.NEXCHAT_SUPABASE_CONFIG = ' + JSON.stringify(config) + ';',
             { mode: 0o644 }
           );
           NODE
