@@ -1,0 +1,58 @@
+name: Prepare NEXCHAT web config
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "web/index.html"
+      - ".github/workflows/web-config.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: nexchat-web-config
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Generate public Supabase config
+        env:
+          SUPABASE_URL: https://dczdjaqehqaashdkpnqh.supabase.co
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "${SUPABASE_ANON_KEY:-}" || {
+            echo "::error::GitHub Actions secret SUPABASE_ANON_KEY is missing."
+            exit 1
+          }
+          node - <<'NODE'
+          const fs = require('node:fs');
+          const config = {
+            supabaseUrl: process.env.SUPABASE_URL,
+            supabaseKey: process.env.SUPABASE_ANON_KEY
+          };
+          fs.writeFileSync('web/config.js',
+            'window.NEXCHAT_SUPABASE_CONFIG = ' + JSON.stringify(config) + ';\\n',
+            { mode: 0o644 }
+          );
+          NODE
+
+      - name: Commit generated public config
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- web/config.js; then
+            echo "Public config is already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/config.js
+          git commit -m "Generate NEXCHAT web public config"
+          git push
