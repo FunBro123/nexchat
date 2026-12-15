@@ -104,6 +104,25 @@ button{transition:transform .18s ease,background .22s ease,box-shadow .22s ease,
  .privacy-section{padding:55px 20px}
  .landing-footer{justify-content:space-between;font-size:11px}
 }
+
+/* Keep the privacy illustration clear of its heading */
+.privacy-section{grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(34px,6vw,84px)}
+.privacy-visual{min-width:0;overflow:visible}
+.privacy-section>div:last-child{position:relative;z-index:2;min-width:0}
+.privacy-section .section-kicker{display:block;position:relative;z-index:3}
+@media(max-width:800px){
+ .privacy-section{grid-template-columns:minmax(0,1fr);gap:18px}
+ .privacy-visual{height:190px;grid-row:1}
+ .privacy-section>div:last-child{grid-row:2;text-align:center}
+ .privacy-section>div:last-child p{margin-left:auto;margin-right:auto}
+}
+@media(max-width:480px){
+ .privacy-section{gap:12px;padding-top:42px}
+ .privacy-visual{height:165px}
+ .privacy-ring{width:155px;height:155px;box-shadow:0 0 0 16px #edf4fc,0 0 0 32px #f2f6fb}
+ .privacy-shield{width:88px;height:104px;font-size:43px}
+ .privacy-section>div:last-child{padding:0 4px}
+}
 </style>
 </head>
 <body>
