@@ -11,8 +11,9 @@ import java.util.Locale
 import java.time.Instant
 
 data class NexUser(val id: String, val email: String)
-data class NexProfile(val username: String, val displayName: String, val avatarPath: String?)
-data class NexSearchUser(val username: String, val displayName: String, val avatarUrl: String?, val isOnline: Boolean = false)
+data class NexProfile(val username: String, val displayName: String, val avatarPath: String?, val badgeType: String? = null, val badgeLabel: String? = null, val badgePlatform: String? = null)
+data class NexSearchUser(val username: String, val displayName: String, val avatarUrl: String?, val isOnline: Boolean = false, val badgeType: String? = null, val badgeLabel: String? = null, val badgePlatform: String? = null)
+data class NexAdminProfile(val id: String, val username: String, val displayName: String, val badgeType: String?, val badgeLabel: String?, val badgePlatform: String?)
 data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null, val peerUserId: String? = null, val isOnline: Boolean = false)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
@@ -425,17 +426,67 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось получить профиль. Проверь интернет.")
         }
     }
+
+    fun adminIsCurrentUser(accessToken: String): ChatApiResult<Boolean> {
+        val (code, raw) = request("POST", "/rest/v1/rpc/admin_is_current_user", accessToken, "{}")
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        return ChatApiResult(true, raw.trim().equals("true", ignoreCase = true))
+    }
+
+    fun adminPasswordIsSet(accessToken: String): ChatApiResult<Boolean> {
+        val (code, raw) = request("POST", "/rest/v1/rpc/admin_password_is_set", accessToken, "{}")
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        return ChatApiResult(true, raw.trim().equals("true", ignoreCase = true))
+    }
+
+    fun adminSetPassword(accessToken: String, newPassword: String, currentPassword: String? = null): ChatApiResult<Unit> {
+        val body = JSONObject().put("p_new_password", newPassword)
+            .put("p_current_password", currentPassword ?: JSONObject.NULL)
+        val (code, raw) = request("POST", "/rest/v1/rpc/admin_set_password", accessToken, body.toString())
+        return if (code in 200..299) ChatApiResult(true, Unit) else ChatApiResult(false, message = errorMessage(code, raw))
+    }
+
+    fun adminListProfiles(accessToken: String, adminPassword: String, search: String = ""): ChatApiResult<List<NexAdminProfile>> {
+        val body = JSONObject().put("p_password", adminPassword).put("p_search", search).put("p_limit", 100)
+        val (code, raw) = request("POST", "/rest/v1/rpc/admin_list_profiles", accessToken, body.toString())
+        if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+        return try {
+            val array = JSONArray(raw)
+            val rows = (0 until array.length()).mapNotNull { i ->
+                val item = array.optJSONObject(i) ?: return@mapNotNull null
+                NexAdminProfile(item.safeString("id"), item.safeString("username"), item.safeString("display_name"),
+                    item.safeString("badge_type").takeIf { it.isNotBlank() },
+                    item.safeString("badge_label").takeIf { it.isNotBlank() },
+                    item.safeString("badge_platform").takeIf { it.isNotBlank() })
+            }
+            ChatApiResult(true, rows)
+        } catch (_: Exception) { ChatApiResult(false, message = "Не удалось прочитать список пользователей.") }
+    }
+
+    fun adminSetProfileBadge(accessToken: String, adminPassword: String, userId: String,
+        badgeType: String?, badgeLabel: String?, badgePlatform: String?): ChatApiResult<Unit> {
+        val body = JSONObject().put("p_password", adminPassword).put("p_user_id", userId)
+            .put("p_badge_type", badgeType ?: JSONObject.NULL)
+            .put("p_badge_label", badgeLabel ?: JSONObject.NULL)
+            .put("p_badge_platform", badgePlatform ?: JSONObject.NULL)
+        val (code, raw) = request("POST", "/rest/v1/rpc/admin_set_profile_badge", accessToken, body.toString())
+        return if (code in 200..299) ChatApiResult(true, Unit) else ChatApiResult(false, message = errorMessage(code, raw))
+    }
+
     fun getMyProfile(accessToken: String, userId: String): ChatApiResult<NexProfile> {
         return try {
             val id = URLEncoder.encode(userId, "UTF-8")
-            val (code, raw) = request("GET", "/rest/v1/profiles?select=username,display_name,avatar_path&id=eq.$id&limit=1", accessToken)
+            val (code, raw) = request("GET", "/rest/v1/profiles?select=username,display_name,avatar_path,badge_type,badge_label,badge_platform&id=eq.$id&limit=1", accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
                 ?: return ChatApiResult(false, message = "Профиль ещё не создан.")
             ChatApiResult(true, NexProfile(
                 item.safeString("username"),
                 item.safeString("display_name").ifBlank { item.safeString("username") },
-                item.safeString("avatar_path").takeIf { it.isNotBlank() }
+                item.safeString("avatar_path").takeIf { it.isNotBlank() },
+                item.safeString("badge_type").takeIf { it.isNotBlank() },
+                item.safeString("badge_label").takeIf { it.isNotBlank() },
+                item.safeString("badge_platform").takeIf { it.isNotBlank() }
             ))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось загрузить профиль.")
@@ -461,7 +512,10 @@ object SupabaseChat {
             ChatApiResult(true, NexProfile(
                 item.safeString("username"),
                 item.safeString("display_name").ifBlank { item.safeString("username") },
-                item.safeString("avatar_path").takeIf { it.isNotBlank() }
+                item.safeString("avatar_path").takeIf { it.isNotBlank() },
+                item.safeString("badge_type").takeIf { it.isNotBlank() },
+                item.safeString("badge_label").takeIf { it.isNotBlank() },
+                item.safeString("badge_platform").takeIf { it.isNotBlank() }
             ))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось сохранить профиль. Проверь интернет.")
@@ -473,7 +527,7 @@ object SupabaseChat {
             val normalizedQuery = query.trim().removePrefix("@").trim()
             if (normalizedQuery.isBlank()) return ChatApiResult(true, emptyList())
             val safe = URLEncoder.encode(normalizedQuery, "UTF-8")
-            val path = "/rest/v1/profiles?select=username,display_name,avatar_path,last_seen_at&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=100"
+            val path = "/rest/v1/profiles?select=username,display_name,avatar_path,last_seen_at,badge_type,badge_label,badge_platform&or=(username.ilike.*$safe*,display_name.ilike.*$safe*)&limit=100"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
@@ -484,7 +538,7 @@ object SupabaseChat {
                 val displayName = item.safeString("display_name").ifBlank { username }
                 val avatarPath = item.safeString("avatar_path").takeIf { it.isNotBlank() }
                 val avatarUrl = avatarPath?.let { createAvatarSignedUrl(accessToken, it).value }
-                NexSearchUser(username, displayName, avatarUrl, presenceIsOnline(item.safeString("last_seen_at")))
+                NexSearchUser(username, displayName, avatarUrl, presenceIsOnline(item.safeString("last_seen_at")), item.safeString("badge_type").takeIf { it.isNotBlank() }, item.safeString("badge_label").takeIf { it.isNotBlank() }, item.safeString("badge_platform").takeIf { it.isNotBlank() })
             }
             ChatApiResult(true, users)
         } catch (_: Exception) {
