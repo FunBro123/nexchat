@@ -1565,8 +1565,7 @@ object SupabaseChat {
                 .put("media_mime", mimeType).put("caption", caption.take(500)).put("audience", audience)
                 .put("expires_at", Instant.now().plusSeconds(86400).toString())
             val (code, raw) = request("POST", "/rest/v1/stories", accessToken, story.toString(), "return=representation")
-            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
-            if (selectedUserIds.isNotEmpty() && audience in listOf("selected", "contacts_except")) {
+            if (code !in 200..299) {\n                val encodedPath = mediaPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }\n                request("DELETE", "/storage/v1/object/story-media/$encodedPath", accessToken)\n                return ChatApiResult(false, message = errorMessage(code, raw))\n            }\n            if (selectedUserIds.isNotEmpty() && audience in listOf("selected", "contacts_except")) {
                 val rows = JSONArray()
                 selectedUserIds.distinct().filter { it != userId }.forEach { id ->
                     rows.put(JSONObject().put("story_id", storyId).put("owner_id", userId).put("user_id", id).put("included", audience == "selected"))
