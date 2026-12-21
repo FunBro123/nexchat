@@ -596,7 +596,7 @@ function communityRenderChannels(){
  }).join('');
  $('community-body').innerHTML=
  '<button class="community-btn secondary community-back" data-community-action="back-directory">← Все сообщества</button>'+
- (admin?'<div class="community-grid"><section class="community-panel"><h3>Управление</h3><div class="community-actions"><button class="community-btn secondary" data-community-action="visibility">Сделать '+(c.visibility==='private'?'открытым':'приватным')+'</button><button class="community-btn secondary" data-community-action="invite">Создать приглашение</button></div>'+(communityUi.invite?'<p style="overflow-wrap:anywhere;color:#8ee4c0">Код: '+escapeHtml(communityUi.invite)+'</p><button class="community-btn secondary" data-community-action="copy-invite">Скопировать код</button>':'')+'</section><section class="community-panel"><h3>Создать канал</h3><input class="community-field" id="community-channel-name" maxlength="40" placeholder="Название канала"><input class="community-field" id="community-channel-description" maxlength="300" placeholder="Описание"><label style="display:flex;gap:8px;align-items:center;font-size:12px"><input id="community-channel-announcement" type="checkbox"> Только объявления (админы пишут)</label><div class="community-actions"><button class="community-btn" data-community-action="create-channel">Создать канал</button></div></section></div>':'')+
+ (admin?'<div class="community-grid"><section class="community-panel"><h3>Управление</h3><div class="community-actions">'+(role==='owner'?'<button class="community-btn secondary" data-community-action="visibility">Сделать '+(c.visibility==='private'?'открытым':'приватным')+'</button>':'')+'<button class="community-btn secondary" data-community-action="invite">Создать приглашение</button></div>'+(communityUi.invite?'<p style="overflow-wrap:anywhere;color:#8ee4c0">Код: '+escapeHtml(communityUi.invite)+'</p><button class="community-btn secondary" data-community-action="copy-invite">Скопировать код</button>':'')+'</section><section class="community-panel"><h3>Создать канал</h3><input class="community-field" id="community-channel-name" maxlength="40" placeholder="Название канала"><input class="community-field" id="community-channel-description" maxlength="300" placeholder="Описание"><label style="display:flex;gap:8px;align-items:center;font-size:12px"><input id="community-channel-announcement" type="checkbox"> Только объявления (админы пишут)</label><div class="community-actions"><button class="community-btn" data-community-action="create-channel">Создать канал</button></div></section></div>':'')+
  '<section class="community-panel" style="margin-top:12px"><h3>Каналы</h3><div class="community-channel-list">'+(channels||'<p class="muted">Каналов пока нет.</p>')+'</div></section>'+
  '<section class="community-panel" style="margin-top:12px"><h3>Участники · '+communityUi.members.length+'</h3><div class="community-members">'+(members||'<p class="muted">Список участников недоступен.</p>')+'</div></section>';
 }
@@ -645,9 +645,12 @@ async function communityHandleAction(action,id){
    if(error)throw error;
    await communityOpenById(communityUi.selected.id);communitySetNotice('Канал создан.');
   }else if(action==='visibility'){
-   const next=communityUi.selected.visibility==='private'?'public':'private';
-   const {error}=await client.from('communities').update({visibility:next}).eq('id',communityUi.selected.id);
-   if(error)throw error;communityUi.selected.visibility=next;await communityRefreshDirectory();await communityOpenById(communityUi.selected.id);communitySetNotice('Приватность обновлена.');
+   if(communityUi.memberships[communityUi.selected.id]!=='owner')throw Error('Изменять приватность может только владелец.');
+   const id=communityUi.selected.id,next=communityUi.selected.visibility==='private'?'public':'private';
+   const {error}=await client.from('communities').update({visibility:next}).eq('id',id);
+   if(error)throw error;
+   communityUi.selected.visibility=next;communityUi.items=communityUi.items.map(item=>item.id===id?communityUi.selected:item);
+   communityRenderChannels();communitySetNotice('Приватность обновлена.');
   }else if(action==='invite'){
    const {data,error}=await client.rpc('create_community_invite',{p_community_id:communityUi.selected.id,p_valid_hours:8760,p_max_uses:500});
    if(error)throw error;communityUi.invite=String(data);communityRenderChannels();communitySetNotice('Код приглашения создан.');
