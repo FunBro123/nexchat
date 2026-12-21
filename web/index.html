@@ -197,6 +197,42 @@ html,body,.landing,.landing-nav,.feature-band,.details-section,.steps-section,.p
 .story-view-foot{padding:12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}.story-view-foot button{background:#29213b;border-radius:12px;padding:9px 12px}
 .story-caption{padding:8px 14px;max-height:72px;overflow:auto}.story-hidden{display:none!important}
 @media(max-width:700px){.stories-panel{min-height:86px}.story-view-card{height:94dvh;border-radius:16px}}
+
+.community-modal{position:fixed;inset:0;z-index:120;background:rgba(3,7,16,.82);backdrop-filter:blur(14px);display:grid;place-items:center;padding:16px}
+.community-modal.hidden{display:none}
+.community-card{width:min(920px,100%);max-height:92dvh;display:flex;flex-direction:column;overflow:hidden;background:#0d1524;border:1px solid #29364b;border-radius:22px;box-shadow:0 24px 80px #0009;color:#f5f7fb}
+.community-head{display:flex;align-items:center;gap:12px;padding:17px 20px;border-bottom:1px solid #263248}
+.community-head>div{flex:1;min-width:0}.community-head h2{margin:0;font-size:20px}.community-head p{margin:4px 0 0;color:#9aa8bd;font-size:12px}
+.community-body{padding:18px;overflow:auto;min-height:180px}
+.community-notice{padding:0 18px;color:#8ee4c0;font-size:13px}.community-notice:empty{display:none}
+.community-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.community-panel{background:#121e30;border:1px solid #29384e;border-radius:16px;padding:14px;min-width:0}
+.community-panel h3{margin:0 0 10px;font-size:15px}
+.community-field{width:100%;margin:5px 0 8px;padding:11px 12px;border-radius:11px;border:1px solid #34445c;background:#0b1422;color:#fff;outline:none}
+.community-field:focus{border-color:#6e7dff}
+.community-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.community-btn{border:0;border-radius:11px;padding:9px 13px;background:#6559e8;color:#fff;font-weight:650;cursor:pointer}
+.community-btn.secondary{background:#26364d;color:#e8eef8}
+.community-btn.danger{background:#793447}
+.community-btn:disabled{opacity:.55;cursor:default}
+.community-list{display:grid;gap:9px;margin-top:12px}
+.community-item{display:flex;align-items:center;gap:12px;padding:12px;background:#121e30;border:1px solid #29384e;border-radius:14px}
+.community-item-main{flex:1;min-width:0}.community-item strong{display:block;overflow-wrap:anywhere}.community-item small{display:block;color:#9aa8bd;margin-top:4px}
+.community-chip{font-size:10px;border-radius:20px;padding:4px 8px;background:#273c53;color:#c5d5e9;white-space:nowrap}
+.community-back{margin-bottom:12px}
+.community-channel-list{display:grid;gap:8px}
+.community-channel{width:100%;text-align:left;background:#121e30;border:1px solid #29384e;border-radius:12px;padding:12px;color:#fff;cursor:pointer}
+.community-channel small{display:block;color:#9aa8bd;margin-top:4px}
+.community-members{display:grid;gap:7px;max-height:220px;overflow:auto}
+.community-member{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid #263248}
+.community-member span{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
+.community-messages{display:flex;flex-direction:column;gap:8px;min-height:200px;max-height:48dvh;overflow:auto;padding:12px;background:#09111e;border-radius:14px}
+.community-message{max-width:85%;padding:9px 11px;border-radius:13px;background:#1a2a40;overflow-wrap:anywhere;font-size:13px}
+.community-message.mine{align-self:flex-end;background:#403b83}
+.community-message small{display:block;color:#aab8ca;font-size:10px;margin-bottom:3px}
+.community-composer{display:flex;gap:8px;margin-top:10px}.community-composer input{flex:1;min-width:0}
+@media(max-width:650px){.community-modal{padding:7px}.community-card{max-height:96dvh;border-radius:16px}.community-grid{grid-template-columns:1fr}.community-body{padding:12px}.community-head{padding:13px}.community-messages{max-height:44dvh}}
+
 </style>
 </head>
 <body>
@@ -208,6 +244,7 @@ html,body,.landing,.landing-nav,.feature-band,.details-section,.steps-section,.p
 <section class="feature-band" id="features"><div class="section-kicker">ВСЁ ДЛЯ ОБЩЕНИЯ</div><h2>Просто быть на связи.</h2><p class="section-lead">Ничего лишнего. Только инструменты, которые помогают оставаться рядом.</p><div class="feature-grid"><article class="feature-card"><div class="feature-icon blue">▤</div><h3>Личные и групповые чаты</h3><p>Общайся один на один или собирай компанию в отдельной группе. Создавай новые диалоги по нику пользователя.</p></article><article class="feature-card"><div class="feature-icon violet">◉</div><h3>Голосовые и видеозвонки</h3><p>Переходи от сообщений к разговору. Во время звонка можно управлять микрофоном, а в видеозвонке — камерой.</p></article><article class="feature-card"><div class="feature-icon mint">♫</div><h3>Голосовые сообщения</h3><p>Записывай голос прямо в чате и отправляй его как обычное сообщение.</p></article></div></section>
 <section class="details-section" id="capabilities"><div class="section-kicker">ВОЗМОЖНОСТИ NEXCHAT</div><h2>Больше, чем просто сообщения.</h2><p class="section-lead">Инструменты, которые делают повседневное общение удобнее.</p><div class="details-grid">
 <article class="detail-card"><div class="detail-symbol">↗</div><h3>Обмен файлами</h3><p>Отправляй фотографии, видео, аудио и другие файлы прямо в переписке. Размер одного вложения — до 50 МБ.</p></article>
+<article class="detail-card"><div class="detail-symbol">✦</div><h3>Сообщества и каналы</h3><p>Создавай открытые и приватные сообщества, приглашай участников и общайся в тематических каналах.</p></article>
 <article class="detail-card"><div class="detail-symbol">☺</div><h3>Реакции на сообщения</h3><p>Отвечай на сообщения эмодзи-реакциями и смотри, какие реакции оставили участники.</p></article>
 <article class="detail-card"><div class="detail-symbol">@</div><h3>Профиль и ник</h3><p>Укажи отображаемое имя, выбери уникальный ник и загрузи собственную фотографию профиля.</p></article>
 <article class="detail-card"><div class="detail-symbol">•••</div><h3>Индикатор набора</h3><p>В личном общении можно видеть, когда собеседник печатает сообщение.</p></article>
@@ -218,7 +255,8 @@ html,body,.landing,.landing-nav,.feature-band,.details-section,.steps-section,.p
 <section class="privacy-section" id="privacy"><div class="privacy-visual"><div class="privacy-shield">⌑</div><div class="privacy-ring"></div></div><div><div class="section-kicker">ТВОЁ ПРОСТРАНСТВО</div><h2>Общение —<br>в твоём ритме.</h2><p>Открой NEXCHAT в браузере или продолжи общение в Android-приложении. Используй свой аккаунт на разных устройствах.</p><button class="hero-cta" onclick="showAuth(true)">Перейти в NEXCHAT <span>→</span></button></div></section>
 </main><footer class="landing-footer"><a class="landing-logo" href="#">NEX<span>CHAT</span></a><span>Общение без границ.</span><span>© 2026 NEXCHAT</span></footer></div>
 <div id="auth" class="auth-wrap"><section class="auth-card"><div class="brand">NEX<span>CHAT</span></div><h1 id="auth-title">Вход в аккаунт</h1><p class="muted">Один аккаунт для Android и iPhone</p><form id="auth-form"><input id="email" class="field" type="email" placeholder="Электронная почта" autocomplete="email" required><input id="password" class="field" type="password" placeholder="Пароль" autocomplete="current-password" minlength="6" required><button class="primary" style="width:100%;margin-top:10px" id="auth-submit">Войти</button></form><div class="error" id="auth-error"></div><button class="link" id="auth-toggle">Создать аккаунт</button></section></div>
-<div id="app" class="app hidden"><aside class="sidebar"><div class="side-head"><div class="brand">NEX<span>CHAT</span></div><button class="icon-btn" id="new-chat" aria-label="Новый чат">＋</button></div><div class="profile-mini"><div class="avatar" id="my-avatar">N</div><div style="min-width:0;flex:1"><div id="my-name" style="font-weight:700">Профиль</div><div id="my-handle" class="muted" style="font-size:12px"></div></div><button class="secondary" id="profile-open">Профиль</button></div><div id="stories-panel" class="stories-panel"><button class="story-chip" id="story-add-open"><span class="story-ring story-add"><span class="story-initial">＋</span></span><span class="story-label">Добавить</span></button></div><div class="search"><input id="chat-filter" class="field" placeholder="Поиск по чатам"></div><div id="chat-list" class="chat-list"></div><div class="side-foot"><button class="secondary" id="install" style="display:none">Установить</button><button class="secondary" id="logout">Выйти</button></div></aside><main class="main"><div id="welcome" class="welcome"><div><div class="welcome-mark">✦</div><h2>Добро пожаловать в NEXCHAT</h2><p class="muted">Выберите чат или начните новую переписку</p></div></div><div id="chat-view" class="hidden" style="display:flex;flex-direction:column;min-height:0;height:100%"><header class="chat-head"><button class="icon-btn mobile-back" id="back">‹</button><div class="avatar" id="peer-avatar">N</div><div class="head-info"><h2 id="peer-name">Чат</h2><div class="muted" id="peer-sub" style="font-size:12px">NEXCHAT</div></div><button class="icon-btn" title="Информация" id="chat-info">ⓘ</button><button class="icon-btn" title="Голосовой звонок" id="voice-call">☎</button><button class="icon-btn" title="Видеозвонок" id="video-call">▣</button></header><div id="messages" class="messages"><div class="empty">Загрузка сообщений…</div></div><div class="composer"><button class="icon-btn" id="attach" title="Прикрепить файл">＋</button><input id="file-input" type="file" hidden accept="image/*,video/*,audio/*,.pdf,.txt,.zip,.docx,.xlsx"><textarea id="draft" class="field" rows="1" placeholder="Сообщение"></textarea><button class="icon-btn" id="record" title="Записать голосовое">🎙</button><button class="icon-btn" id="send" title="Отправить">➤</button></div></div></main></div>
+<div id="app" class="app hidden"><aside class="sidebar"><div class="side-head"><div class="brand">NEX<span>CHAT</span></div><button class="icon-btn" id="new-chat" aria-label="Новый чат">＋</button></div><div class="profile-mini"><div class="avatar" id="my-avatar">N</div><div style="min-width:0;flex:1"><div id="my-name" style="font-weight:700">Профиль</div><div id="my-handle" class="muted" style="font-size:12px"></div></div><button class="secondary" id="profile-open">Профиль</button></div><div id="stories-panel" class="stories-panel"><button class="story-chip" id="story-add-open"><span class="story-ring story-add"><span class="story-initial">＋</span></span><span class="story-label">Добавить</span></button></div><button class="secondary" id="communities-open" style="margin:0 12px 10px;width:calc(100% - 24px);text-align:left">✦ Сообщества и каналы</button><div class="search"><input id="chat-filter" class="field" placeholder="Поиск по чатам"></div><div id="chat-list" class="chat-list"></div><div class="side-foot"><button class="secondary" id="install" style="display:none">Установить</button><button class="secondary" id="logout">Выйти</button></div></aside><main class="main"><div id="welcome" class="welcome"><div><div class="welcome-mark">✦</div><h2>Добро пожаловать в NEXCHAT</h2><p class="muted">Выберите чат или начните новую переписку</p></div></div><div id="chat-view" class="hidden" style="display:flex;flex-direction:column;min-height:0;height:100%"><header class="chat-head"><button class="icon-btn mobile-back" id="back">‹</button><div class="avatar" id="peer-avatar">N</div><div class="head-info"><h2 id="peer-name">Чат</h2><div class="muted" id="peer-sub" style="font-size:12px">NEXCHAT</div></div><button class="icon-btn" title="Информация" id="chat-info">ⓘ</button><button class="icon-btn" title="Голосовой звонок" id="voice-call">☎</button><button class="icon-btn" title="Видеозвонок" id="video-call">▣</button></header><div id="messages" class="messages"><div class="empty">Загрузка сообщений…</div></div><div class="composer"><button class="icon-btn" id="attach" title="Прикрепить файл">＋</button><input id="file-input" type="file" hidden accept="image/*,video/*,audio/*,.pdf,.txt,.zip,.docx,.xlsx"><textarea id="draft" class="field" rows="1" placeholder="Сообщение"></textarea><button class="icon-btn" id="record" title="Записать голосовое">🎙</button><button class="icon-btn" id="send" title="Отправить">➤</button></div></div></main></div>
+<div id="community-modal" class="community-modal hidden" role="dialog" aria-modal="true" aria-labelledby="community-title"><section class="community-card"><header class="community-head"><div><h2 id="community-title">Сообщества</h2><p id="community-subtitle">Создавай пространства и общайся в каналах</p></div><button class="icon-btn" id="community-close" aria-label="Закрыть">×</button></header><div id="community-notice" class="community-notice"></div><div id="community-body" class="community-body"></div></section></div>
 <div id="story-create" class="story-modal story-hidden"><section class="story-card"><h3>Новая история</h3><label for="story-file">Фото или видео</label><input id="story-file" type="file" accept="image/*,video/mp4,video/webm,video/quicktime" class="field"><label for="story-caption">Подпись</label><input id="story-caption" type="text" maxlength="500" placeholder="Добавьте подпись…"><label for="story-audience">Кто увидит историю</label><select id="story-audience"><option value="everyone">Все пользователи</option><option value="contacts" selected>Мои контакты</option><option value="close_friends">Близкие друзья</option><option value="selected">Выбранные пользователи</option><option value="contacts_except">Все контакты, кроме выбранных</option></select><div id="story-people" class="story-people story-hidden"></div><div class="story-actions"><button class="secondary" id="story-create-cancel">Отмена</button><button class="primary" id="story-publish">Опубликовать</button></div><div id="story-create-error" class="error"></div></section></div><div id="story-viewer" class="story-viewer story-hidden"><section class="story-view-card"><div class="story-progress"><i id="story-progress-fill"></i></div><div class="story-view-head"><div class="avatar" id="story-view-avatar">N</div><div style="flex:1;min-width:0"><b id="story-view-name">История</b><div class="muted" id="story-view-time" style="font-size:11px"></div></div><button class="icon-btn" id="story-view-close">×</button></div><div id="story-view-media" class="story-view-media"></div><div id="story-view-caption" class="story-caption"></div><div class="story-view-foot"><div id="story-view-owner-tools" class="story-hidden"><button id="story-viewers">Просмотры</button><button id="story-delete" style="background:#5b2036">Удалить</button></div><div id="story-viewer-tools"><button data-story-react="❤️">❤️</button><button data-story-react="🔥">🔥</button><button data-story-react="😂">😂</button><button data-story-react="👍">👍</button></div></div></section></div><div id="story-list-modal" class="story-modal story-hidden"><section class="story-card"><h3 id="story-list-title">Просмотры</h3><div id="story-list-content" class="story-people"></div><div class="story-actions"><button class="secondary" id="story-list-close">Закрыть</button></div></section></div><div id="call-modal" class="modal hidden"><section class="modal-card" style="width:min(560px,100%)"><h3 id="call-title">Звонок</h3><div id="call-status" class="notice">Подготовка…</div><video id="call-remote-video" autoplay playsinline style="display:none;width:100%;max-height:55vh;background:#05040a;border-radius:14px"></video><audio id="call-remote-audio" autoplay playsinline></audio><video id="call-local-video" autoplay muted playsinline style="display:none;width:120px;position:absolute;right:28px;bottom:100px;border:2px solid #8a5cff;border-radius:12px"></video><div class="modal-actions"><button class="secondary" id="call-mic">Выключить микрофон</button><button class="secondary" id="call-camera" style="display:none">Выключить камеру</button><button class="primary" id="call-end" style="background:#a52e50">Завершить</button></div></section></div><div id="modal" class="modal hidden"><section class="modal-card"><h3 id="modal-title">Новый чат</h3><div id="modal-content"></div><div class="modal-actions"><button class="secondary" id="modal-cancel">Отмена</button><button class="primary" id="modal-ok">Продолжить</button></div></section></div>
 <script src="./config.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -478,6 +516,165 @@ async function storyManageCloseFriends(){
   $('story-list-modal').classList.add('story-hidden');close.onclick=()=>$('story-list-modal').classList.add('story-hidden');
  };
 }
+
+let communityUi={page:'directory',items:[],memberships:{},selected:null,channels:[],members:[],channel:null,messages:[],poll:null,invite:''};
+function communitySetNotice(message,isError=false){const node=$('community-notice');node.textContent=message||'';node.style.color=isError?'#ff9b9b':'#8ee4c0'}
+function communityStopPolling(){if(communityUi.poll){clearInterval(communityUi.poll);communityUi.poll=null}}
+function communityOpen(){if(!client||!user)return;communityUi.page='directory';communityUi.selected=null;communityUi.channel=null;communityUi.invite='';$('community-modal').classList.remove('hidden');communitySetNotice('');communityRefreshDirectory().catch(e=>communitySetNotice(e.message,true))}
+async function communityRefreshDirectory(){
+ const [c,m]=await Promise.all([
+  client.from('communities').select('id,owner_id,name,description,visibility,created_at').order('created_at',{ascending:false}).limit(100),
+  client.from('community_members').select('community_id,role').eq('user_id',user.id)
+ ]);
+ if(c.error)throw c.error;if(m.error)throw m.error;
+ communityUi.items=c.data||[];communityUi.memberships=Object.fromEntries((m.data||[]).map(x=>[x.community_id,x.role]));
+ communityRenderDirectory();
+}
+function communityRenderDirectory(){
+ communityUi.page='directory';communityUi.selected=null;communityUi.channel=null;communityStopPolling();
+ $('community-title').textContent='Сообщества';$('community-subtitle').textContent='Создавай пространства и общайся в каналах';
+ const items=communityUi.items.map(c=>{
+  const role=communityUi.memberships[c.id],action=role?'Открыть':c.visibility==='public'?'Вступить':'По приглашению';
+  return '<article class="community-item"><div class="community-item-main"><strong>'+escapeHtml(c.name)+'</strong><small>'+escapeHtml(c.description||'Без описания')+'</small></div><span class="community-chip">'+(c.visibility==='private'?'Закрытое':'Открытое')+(role?' · '+escapeHtml(role):'')+'</span><button class="community-btn '+(role?'secondary':'')+'" data-community-action="'+(role?'open':'join')+'" data-id="'+escapeHtml(c.id)+'" '+(!role&&c.visibility==='private'?'disabled':'')+'>'+action+'</button></article>';
+ }).join('');
+ $('community-body').innerHTML=
+ '<div class="community-grid">'+
+ '<section class="community-panel"><h3>Создать сообщество</h3><input class="community-field" id="community-new-name" maxlength="60" placeholder="Название"><textarea class="community-field" id="community-new-description" maxlength="500" rows="2" placeholder="Описание"></textarea><select class="community-field" id="community-new-visibility"><option value="public">Открытое</option><option value="private">Приватное</option></select><div class="community-actions"><button class="community-btn" data-community-action="create">Создать</button></div></section>'+
+ '<section class="community-panel"><h3>Вступить по приглашению</h3><input class="community-field" id="community-invite-token" maxlength="36" placeholder="Код приглашения"><div class="community-actions"><button class="community-btn" data-community-action="redeem">Применить код</button><button class="community-btn secondary" data-community-action="refresh">Обновить список</button></div></section></div>'+
+ '<h3 style="margin:18px 0 8px">Доступные сообщества</h3><div class="community-list">'+(items||'<p class="muted">Пока нет сообществ. Создай первое или вступи по приглашению.</p>')+'</div>';
+}
+async function communityCreate(){
+ const name=$('community-new-name').value.trim(),description=$('community-new-description').value.trim(),visibility=$('community-new-visibility').value;
+ if(name.length<2)throw Error('Название должно содержать минимум 2 символа.');
+ const {data,error}=await client.from('communities').insert({owner_id:user.id,name,description,visibility}).select('id').single();
+ if(error)throw error;
+ const communityId=data.id;
+ const member=await client.from('community_members').insert({community_id:communityId,user_id:user.id,role:'owner'});
+ if(member.error)throw member.error;
+ const channel=await client.from('community_channels').insert({community_id:communityId,name:'общий',description:'Главный канал сообщества',created_by:user.id});
+ if(channel.error)throw channel.error;
+ await communityRefreshDirectory();await communityOpenById(communityId);communitySetNotice('Сообщество создано.');
+}
+async function communityJoin(communityId){
+ const {error}=await client.from('community_members').insert({community_id:communityId,user_id:user.id,role:'member'});
+ if(error&&error.code!=='23505')throw error;
+ await communityRefreshDirectory();
+ await communityOpenById(communityId);
+}
+async function communityRedeem(){
+ const token=$('community-invite-token').value.trim();
+ if(!token)throw Error('Введи код приглашения.');
+ const {data,error}=await client.rpc('redeem_community_invite',{p_token:token});
+ if(error)throw error;
+ await communityRefreshDirectory();await communityOpenById(data);
+}
+async function communityOpenById(id){
+ const community=communityUi.items.find(x=>x.id===id);
+ if(!community)throw Error('Сообщество не найдено. Обнови список.');
+ communityUi.selected=community;communityUi.page='channels';communityUi.channel=null;communityStopPolling();
+ const [channels,members]=await Promise.all([
+  client.from('community_channels').select('id,community_id,name,description,is_announcement,created_by,created_at').eq('community_id',id).order('created_at',{ascending:true}),
+  client.from('community_members').select('community_id,user_id,role,joined_at').eq('community_id',id).order('joined_at',{ascending:true})
+ ]);
+ if(channels.error)throw channels.error;
+ if(members.error&&members.error.code!=='42501')throw members.error;
+ communityUi.channels=channels.data||[];communityUi.members=members.data||[];
+ communityRenderChannels();
+}
+function communityRenderChannels(){
+ const c=communityUi.selected;if(!c)return;
+ communityUi.page='channels';communityUi.channel=null;communityStopPolling();
+ const role=communityUi.memberships[c.id],admin=['owner','admin'].includes(role);
+ $('community-title').textContent=c.name;$('community-subtitle').textContent=(c.visibility==='private'?'Приватное':'Открытое')+' сообщество · '+(role||'участник');
+ const channels=communityUi.channels.map(ch=>'<button class="community-channel" data-community-action="open-channel" data-id="'+escapeHtml(ch.id)+'"><strong># '+escapeHtml(ch.name)+'</strong><small>'+escapeHtml(ch.description||'')+(ch.is_announcement?' · объявления':'')+'</small></button>').join('');
+ const members=communityUi.members.map(m=>{
+  const own=m.user_id===user.id,roleLabel=m.role==='owner'?'Владелец':m.role==='admin'?'Администратор':'Участник';
+  let actions='';
+  if(role==='owner'&&m.role!=='owner'&&!own)actions='<button class="community-btn secondary" data-community-action="role" data-id="'+escapeHtml(m.user_id)+'">'+(m.role==='admin'?'Снять админа':'Сделать админом')+'</button>';
+  if(admin&&m.role==='member'&&!own)actions+='<button class="community-btn danger" data-community-action="remove-member" data-id="'+escapeHtml(m.user_id)+'">Удалить</button>';
+  return '<div class="community-member"><span>'+escapeHtml(m.user_id.slice(0,14))+'… · '+roleLabel+'</span>'+actions+'</div>';
+ }).join('');
+ $('community-body').innerHTML=
+ '<button class="community-btn secondary community-back" data-community-action="back-directory">← Все сообщества</button>'+
+ (admin?'<div class="community-grid"><section class="community-panel"><h3>Управление</h3><div class="community-actions"><button class="community-btn secondary" data-community-action="visibility">Сделать '+(c.visibility==='private'?'открытым':'приватным')+'</button><button class="community-btn secondary" data-community-action="invite">Создать приглашение</button></div>'+(communityUi.invite?'<p style="overflow-wrap:anywhere;color:#8ee4c0">Код: '+escapeHtml(communityUi.invite)+'</p><button class="community-btn secondary" data-community-action="copy-invite">Скопировать код</button>':'')+'</section><section class="community-panel"><h3>Создать канал</h3><input class="community-field" id="community-channel-name" maxlength="40" placeholder="Название канала"><input class="community-field" id="community-channel-description" maxlength="300" placeholder="Описание"><label style="display:flex;gap:8px;align-items:center;font-size:12px"><input id="community-channel-announcement" type="checkbox"> Только объявления (админы пишут)</label><div class="community-actions"><button class="community-btn" data-community-action="create-channel">Создать канал</button></div></section></div>':'')+
+ '<section class="community-panel" style="margin-top:12px"><h3>Каналы</h3><div class="community-channel-list">'+(channels||'<p class="muted">Каналов пока нет.</p>')+'</div></section>'+
+ '<section class="community-panel" style="margin-top:12px"><h3>Участники · '+communityUi.members.length+'</h3><div class="community-members">'+(members||'<p class="muted">Список участников недоступен.</p>')+'</div></section>';
+}
+async function communityLoadMessages(){
+ const ch=communityUi.channel;if(!ch)return;
+ const {data,error}=await client.from('community_messages').select('id,channel_id,sender_id,body,created_at').eq('channel_id',ch.id).order('created_at',{ascending:true}).limit(200);
+ if(error)throw error;communityUi.messages=data||[];
+ if(communityUi.page==='channel')communityRenderChannel();
+}
+function communityRenderChannel(){
+ const ch=communityUi.channel;if(!ch)return;
+ communityUi.page='channel';$('community-title').textContent='# '+ch.name;$('community-subtitle').textContent=communityUi.selected?.name||'Сообщество';
+ const messages=communityUi.messages.map(m=>'<div class="community-message '+(m.sender_id===user.id?'mine':'')+'"><small>'+(m.sender_id===user.id?'Вы':escapeHtml(m.sender_id.slice(0,12)+'…'))+' · '+escapeHtml(timeLabel(m.created_at))+'</small>'+escapeHtml(m.body)+'</div>').join('');
+ $('community-body').innerHTML='<button class="community-btn secondary community-back" data-community-action="back-channels">← Каналы</button><div id="community-message-list" class="community-messages">'+(messages||'<p class="muted">Пока нет сообщений. Начни общение!</p>')+'</div><div class="community-composer"><input class="community-field" id="community-message-draft" maxlength="4000" placeholder="Сообщение в канал"><button class="community-btn" data-community-action="send-message">Отправить</button></div>';
+ const box=$('community-message-list');if(box)box.scrollTop=box.scrollHeight;
+}
+async function communityOpenChannel(id){
+ communityUi.channel=communityUi.channels.find(x=>x.id===id)||null;
+ if(!communityUi.channel)throw Error('Канал не найден.');
+ await communityLoadMessages();communityStopPolling();
+ communityUi.poll=setInterval(()=>communityLoadMessages().catch(e=>communitySetNotice(e.message,true)),4000);
+}
+async function communitySendMessage(){
+ const input=$('community-message-draft'),body=input?.value.trim();if(!body)return;
+ const ch=communityUi.channel;
+ const {error}=await client.from('community_messages').insert({channel_id:ch.id,sender_id:user.id,body});
+ if(error)throw error;
+ await communityLoadMessages();
+}
+async function communityHandleAction(action,id){
+ try{
+  communitySetNotice('');
+  if(action==='create')await communityCreate();
+  else if(action==='refresh')await communityRefreshDirectory();
+  else if(action==='redeem')await communityRedeem();
+  else if(action==='join')await communityJoin(id);
+  else if(action==='open')await communityOpenById(id);
+  else if(action==='back-directory')await communityRefreshDirectory();
+  else if(action==='back-channels')communityRenderChannels();
+  else if(action==='open-channel')await communityOpenChannel(id);
+  else if(action==='send-message')await communitySendMessage();
+  else if(action==='create-channel'){
+   const name=$('community-channel-name').value.trim(),description=$('community-channel-description').value.trim(),announcement=$('community-channel-announcement').checked;
+   if(name.length<2)throw Error('Название канала должно содержать минимум 2 символа.');
+   const {error}=await client.from('community_channels').insert({community_id:communityUi.selected.id,created_by:user.id,name,description,is_announcement:announcement});
+   if(error)throw error;
+   await communityOpenById(communityUi.selected.id);communitySetNotice('Канал создан.');
+  }else if(action==='visibility'){
+   const next=communityUi.selected.visibility==='private'?'public':'private';
+   const {error}=await client.from('communities').update({visibility:next}).eq('id',communityUi.selected.id);
+   if(error)throw error;communityUi.selected.visibility=next;await communityRefreshDirectory();await communityOpenById(communityUi.selected.id);communitySetNotice('Приватность обновлена.');
+  }else if(action==='invite'){
+   const {data,error}=await client.rpc('create_community_invite',{p_community_id:communityUi.selected.id,p_valid_hours:8760,p_max_uses:500});
+   if(error)throw error;communityUi.invite=String(data);communityRenderChannels();communitySetNotice('Код приглашения создан.');
+  }else if(action==='copy-invite'){
+   if(communityUi.invite)await navigator.clipboard.writeText(communityUi.invite);communitySetNotice('Код скопирован.');
+  }else if(action==='role'){
+   const member=communityUi.members.find(x=>x.user_id===id);if(!member)throw Error('Участник не найден.');
+   const next=member.role==='admin'?'member':'admin';
+   const {error}=await client.from('community_members').update({role:next}).eq('community_id',communityUi.selected.id).eq('user_id',id);
+   if(error)throw error;await communityOpenById(communityUi.selected.id);
+  }else if(action==='remove-member'){
+   const {error}=await client.from('community_members').delete().eq('community_id',communityUi.selected.id).eq('user_id',id);
+   if(error)throw error;await communityOpenById(communityUi.selected.id);communitySetNotice('Участник удалён.');
+  }
+ }catch(e){communitySetNotice(e.message||'Не удалось выполнить действие.',true)}
+}
+$('community-body').addEventListener('click',e=>{
+ const button=e.target.closest('[data-community-action]');if(!button||button.disabled)return;
+ communityHandleAction(button.dataset.communityAction,button.dataset.id||'');
+});
+$('community-body').addEventListener('keydown',e=>{
+ if(e.key==='Enter'&&e.target.id==='community-message-draft'){e.preventDefault();communityHandleAction('send-message','')}
+});
+$('communities-open').addEventListener('click',communityOpen);
+$('community-close').addEventListener('click',()=>{$('community-modal').classList.add('hidden');communityStopPolling()});
+$('community-modal').addEventListener('click',e=>{if(e.target.id==='community-modal'){$('community-modal').classList.add('hidden');communityStopPolling()}});
+
 const closeFriendsButton=document.createElement('button');closeFriendsButton.className='secondary';closeFriendsButton.textContent='Близкие друзья';closeFriendsButton.style.cssText='margin:0 12px 10px';closeFriendsButton.onclick=storyManageCloseFriends;$('stories-panel').after(closeFriendsButton);
 
 const _openAppStories=openApp;openApp=function(){_openAppStories();storyRefresh().catch(console.warn)};
