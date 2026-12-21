@@ -14,6 +14,7 @@ import java.io.File
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -119,12 +120,17 @@ private suspend fun compressVideoForChat(context: android.content.Context, sourc
         }
     }
 
-private val Bg = Color(0xFF050A14)
-private val Panel = Color(0xFF111A2A)
-private val Muted = Color(0xFF8491A8)
-private val Accent = Color(0xFF665BFF)
-private val Cyan = Color(0xFF25C8F2)
-private val Green = Color(0xFF45D69A)
+private val Bg = Color(0xFF07111F)
+private val Panel = Color(0xCC182B45)
+private val Muted = Color(0xFF9BAFC8)
+private val Accent = Color(0xFF5C9DFF)
+private val Cyan = Color(0xFF8BD8FF)
+private val Green = Color(0xFF55DDB0)
+
+private fun Modifier.liquidGlass(shape: RoundedCornerShape = RoundedCornerShape(22.dp)): Modifier = this
+    .clip(shape)
+    .background(Brush.linearGradient(listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .055f), Color(0xFF78BFFF).copy(alpha = .045f))))
+    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .30f), Color.White.copy(alpha = .075f), Color(0xFF8BCBFF).copy(alpha = .20f))), shape)
 
 // Keep every chat returned by the server visible; titles are user data,
 // so the UI must not silently hide chats based on their names.
@@ -1576,7 +1582,7 @@ private fun AdminBadgeEditor(profile:NexAdminProfile,enabled:Boolean,onSave:(Str
  var platform by remember(profile.id,profile.badgePlatform){mutableStateOf(profile.badgePlatform.orEmpty())}
  var expanded by remember{mutableStateOf(false)}
  val choices=listOf("" to "Без галочки","developer" to "Разработчик","blogger" to "Блогер","verified" to "Подтверждённый профиль","other" to "Другая отметка")
- Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF151D2D)).padding(13.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
+ Column(Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(18.dp)).padding(13.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
   Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(profile.displayName.ifBlank{profile.username},color=Color.White,fontWeight=FontWeight.SemiBold);Text("@${profile.username}",color=Muted,fontSize=11.sp)};if(!profile.badgeLabel.isNullOrBlank())VerifiedBadge()}
   Box{OutlinedButton(onClick={expanded=true},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(choices.firstOrNull{it.first==type}?.second?:"Выбрать статус")};DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){choices.forEach{(v,t)->DropdownMenuItem(text={Text(t)},onClick={type=v;expanded=false})}}}
   OutlinedTextField(label,{label=it.take(120)},modifier=Modifier.fillMaxWidth(),label={Text("Подпись рядом с галочкой")},enabled=enabled,singleLine=true)
@@ -1781,7 +1787,7 @@ private fun HomeScreen(
     onCommunities: () -> Unit, onStories: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).liquidGlass(RoundedCornerShape(22.dp)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("NEXCHAT", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp)
                 Text("ОБЩЕНИЕ БЕЗ ЛИШНЕГО СБОРА ДАННЫХ", color = Muted, fontSize = 9.sp)
@@ -1807,7 +1813,7 @@ private fun HomeScreen(
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
                 items(chats, key = { it.id }) { chat ->
                     Row(
-                        Modifier.fillMaxWidth().clickable { onOpenChat(chat) }.padding(horizontal = 20.dp, vertical = 14.dp),
+                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).liquidGlass(RoundedCornerShape(18.dp)).clickable { onOpenChat(chat) }.padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (!chat.avatarUrl.isNullOrBlank()) AsyncImage(model = chat.avatarUrl, contentDescription = "Фото ${chat.title}", modifier = Modifier.size(52.dp).clip(CircleShape)) else Avatar(chat.title, 52)
@@ -1824,7 +1830,7 @@ private fun HomeScreen(
                 }
             }
         }
-        NavigationBar(containerColor = Color(0xFF080F1C)) {
+        NavigationBar(containerColor = Panel) {
             NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Чаты") })
             NavigationBarItem(selected = false, onClick = onCalls, icon = { Icon(Icons.Default.Call, null) }, label = { Text("Звонки") })
             NavigationBarItem(selected = false, onClick = onCommunities, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Сообщества") })
@@ -1867,7 +1873,7 @@ private fun ProfileScreen(
 
         Text("Настрой имя, ник и фотографию профиля.", color = Muted, fontSize = 12.sp)
         if (!badgeLabel.isNullOrBlank()) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Row(Modifier.fillMaxWidth().liquidGlass(RoundedCornerShape(16.dp)).padding(10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                 VerifiedBadge()
                 Column {
                     Text(badgeLabel, color = Color(0xFF8EBEFF), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -1941,7 +1947,7 @@ private fun UserSearchScreen(
         if (message.isNotBlank()) Text(message, color = Color(0xFFFFC477), fontSize = 12.sp, modifier = Modifier.padding(12.dp))
         LazyColumn(Modifier.weight(1f)) {
             items(users, key = { it.username }) { user ->
-                Row(Modifier.fillMaxWidth().clickable(enabled = !busy) { onSelect(user.username) }.padding(vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp).liquidGlass(RoundedCornerShape(16.dp)).clickable(enabled = !busy) { onSelect(user.username) }.padding(vertical = 11.dp, horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!user.avatarUrl.isNullOrBlank()) AsyncImage(model = user.avatarUrl, contentDescription = "Фото ${user.displayName}", modifier = Modifier.size(44.dp).clip(CircleShape)) else Avatar(user.displayName, 44)
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -3566,7 +3572,7 @@ private fun SimplePage(title: String, subtitle: String, onBack: () -> Unit, cont
 
 @Composable
 private fun InfoCard(title: String, value: String) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(16.dp)) {
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp).liquidGlass(RoundedCornerShape(18.dp)).padding(16.dp)) {
         Text(title, color = Muted, fontSize = 11.sp)
         Text(value, color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 5.dp))
     }
