@@ -1,0 +1,23 @@
+name: NEXCHAT API check
+
+on:
+  push:
+    paths:
+      - "layero/nexchat-api/**"
+      - ".github/workflows/nexchat-api-check.yml"
+  pull_request:
+    paths:
+      - "layero/nexchat-api/**"
+      - ".github/workflows/nexchat-api-check.yml"
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Check API JavaScript syntax
+        working-directory: layero/nexchat-api
+        run: node --check server.js

@@ -9,6 +9,9 @@ const PORT = Number(process.env.PORT || 3000);
 const SUPABASE_PUBLIC_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "";
 const TURN_URLS = (process.env.NEXCHAT_TURN_URLS || "").split(/[;,]/).map(value => value.trim()).filter(value => /^turns?:/i.test(value));
 const TURN_REST_SECRET = process.env.NEXCHAT_TURN_REST_SECRET || "";
+const TURN_PROVIDER = (process.env.NEXCHAT_TURN_PROVIDER || "rest").trim().toLowerCase();
+const TURN_STATIC_USERNAME = process.env.NEXCHAT_TURN_USERNAME || "";
+const TURN_STATIC_PASSWORD = process.env.NEXCHAT_TURN_PASSWORD || "";
 const TURN_CREDENTIAL_TTL = Math.min(Math.max(Number(process.env.NEXCHAT_TURN_CREDENTIAL_TTL || 600), 120), 3600);
 const turnRate = new Map();
 
@@ -31,7 +34,12 @@ function allowTurnRequest(ip) {
 }
 
 async function issueTurnCredentials(req, res) {
-  if (!TURN_REST_SECRET || TURN_URLS.length === 0) {
+  const staticProvider = TURN_PROVIDER === "static" || TURN_PROVIDER === "expressturn";
+  const restProvider = TURN_PROVIDER === "rest" || TURN_PROVIDER === "coturn";
+  if (!staticProvider && !restProvider) {
+    return sendJson(res, 503, { error: "Unsupported TURN provider configuration" });
+  }
+  if (TURN_URLS.length === 0 || (staticProvider && (!TURN_STATIC_USERNAME || !TURN_STATIC_PASSWORD)) || (restProvider && !TURN_REST_SECRET)) {
     return sendJson(res, 503, { error: "TURN is not configured" });
   }
   if (!allowTurnRequest(getClientIp(req))) {
@@ -51,16 +59,31 @@ async function issueTurnCredentials(req, res) {
       return sendJson(res, 401, { error: "Invalid user session" });
     }
 
-    const expiresAt = Math.floor(Date.now() / 1000) + TURN_CREDENTIAL_TTL;
-    const username = `${expiresAt}:${authUser.id}`;
-    const credential = crypto.createHmac("sha1", TURN_REST_SECRET).update(username).digest("base64");
+    let turnServers;
+    let expiresAt;
+    if (staticProvider) {
+      // Static provider credentials are returned only to authenticated users.
+      // Keep them in server environment variables; never bundle them into the app.
+      turnServers = TURN_URLS.map(url => ({
+        urls: url,
+        username: TURN_STATIC_USERNAME,
+        credential: TURN_STATIC_PASSWORD
+      }));
+      expiresAt = null;
+    } else {
+      expiresAt = Math.floor(Date.now() / 1000) + TURN_CREDENTIAL_TTL;
+      const username = `${expiresAt}:${authUser.id}`;
+      const credential = crypto.createHmac("sha1", TURN_REST_SECRET).update(username).digest("base64");
+      turnServers = TURN_URLS.map(url => ({ urls: url, username, credential }));
+    }
     return sendJson(res, 200, {
       iceServers: [
-        ...TURN_URLS.map(url => ({ urls: url, username, credential })),
+        ...turnServers,
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun.cloudflare.com:3478" }
       ],
-      expiresAt
+      expiresAt,
+      provider: TURN_PROVIDER
     });
   } catch {
     return sendJson(res, 502, { error: "Could not verify session" });
