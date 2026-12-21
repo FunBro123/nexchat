@@ -803,6 +803,13 @@ private fun NexChatApp() {
                             if (loaded.success) stories = loaded.value.orEmpty()
                         }
                     },
+                    onSaveCloseFriends = { ids ->
+                        val active = session
+                        if (active != null) scope.launch {
+                            val result = withContext(Dispatchers.IO) { SupabaseChat.replaceStoryCloseFriends(active.accessToken, userId, ids) }
+                            notice = if (result.success) "Список близких друзей сохранён." else result.message
+                        }
+                    },
                     onReact = { story, emoji ->
                         val active = session
                         if (active != null) scope.launch {
@@ -1443,7 +1450,8 @@ private fun StoriesScreen(
     onRefresh: () -> Unit,
     onPublish: (Uri, String, List<String>, String) -> Unit,
     onDelete: (NexStory) -> Unit,
-    onReact: (NexStory, String) -> Unit
+    onReact: (NexStory, String) -> Unit,
+    onSaveCloseFriends: (List<String>) -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var pickedUri by remember { mutableStateOf<Uri?>(null) }
@@ -1451,11 +1459,18 @@ private fun StoriesScreen(
     var audience by remember { mutableStateOf("contacts") }
     var audienceMenu by remember { mutableStateOf(false) }
     val selectedIds = remember { mutableStateListOf<String>() }
+    val closeFriendIds = remember { mutableStateListOf<String>() }
     var selectedStory by remember { mutableStateOf<NexStory?>(null) }
     var signedUrl by remember(selectedStory?.id) { mutableStateOf<String?>(null) }
     var viewerNotice by remember { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) { pickedUri = uri; runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+    }
+    LaunchedEffect(audience, accessToken, currentUserId) {
+        if (audience == "close_friends" && accessToken.isNotBlank()) {
+            val result = withContext(Dispatchers.IO) { SupabaseChat.listStoryCloseFriends(accessToken, currentUserId) }
+            if (result.success) { closeFriendIds.clear(); closeFriendIds.addAll(result.value.orEmpty()) }
+        }
     }
     LaunchedEffect(selectedStory?.id, accessToken) {
         val story = selectedStory ?: return@LaunchedEffect
@@ -1504,6 +1519,22 @@ private fun StoriesScreen(
                     }
                 }
             }
+            if (audience == "close_friends") {
+                Text("Близкие друзья — отдельный список:", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+                LazyColumn(Modifier.heightIn(max = 160.dp)) {
+                    items(contacts, key = { it.peerUserId.orEmpty() }) { contact ->
+                        val id = contact.peerUserId.orEmpty()
+                        Row(Modifier.fillMaxWidth().clickable { if (id in closeFriendIds) closeFriendIds.remove(id) else if (id.isNotBlank()) closeFriendIds.add(id) }.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = id in closeFriendIds, onCheckedChange = { checked -> if (checked && id !in closeFriendIds) closeFriendIds.add(id) else closeFriendIds.remove(id) })
+                            Text(contact.title, color = Color.White)
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { onSaveCloseFriends(closeFriendIds.toList()) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Text("Сохранить близких друзей")
+                }
+            }
+
             Button(onClick = { pickedUri?.let { onPublish(it, audience, selectedIds.toList(), caption) }; pickedUri = null; caption = ""; selectedIds.clear() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), enabled = audience !in listOf("selected", "contacts_except") || selectedIds.isNotEmpty()) {
                 Text("Опубликовать историю")
             }
