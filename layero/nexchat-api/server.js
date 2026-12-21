@@ -38,7 +38,7 @@ async function issueTurnCredentials(req, res) {
     return sendJson(res, 429, { error: "Too many TURN credential requests" });
   }
   const authorization = req.headers.authorization || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return sendJson(res, 401, { error: "Authentication required" });
 
   try {
