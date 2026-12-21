@@ -1575,6 +1575,7 @@ private fun VerifiedBadge() {
     }
 }
 
+// This editor renders Compose UI and must remain a composable.
 @Composable
 private fun AdminBadgeEditor(profile:NexAdminProfile,enabled:Boolean,onSave:(String?,String?,String?)->Unit){
  var type by remember(profile.id,profile.badgeType){mutableStateOf(profile.badgeType.orEmpty())}
