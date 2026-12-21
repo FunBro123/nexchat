@@ -19,7 +19,7 @@ function groupCallEnsurePeer(peerId,initiator){
   const pc=new RTCPeerConnection(c.rtcConfig),entry={pc,pendingIce:[],remoteSet:false};
   c.peers.set(peerId,entry);
   c.stream.getTracks().forEach(t=>pc.addTrack(t,c.stream));
-  pc.onicecandidate=e=>{if(e.candidate&&webGroupCall===c)groupCallSignal(c,'ice',peerId,{candidate:e.candidate.toJSON()}).then(({error})=>{if(error)console.warn(error)})};
+  pc.onicecandidate=e=>{if(e.candidate&&webGroupCall===c)groupCallSignal(c,'ice',peerId,e.candidate.toJSON()).then(({error})=>{if(error)console.warn(error)})};
   pc.ontrack=e=>{const stream=e.streams?.[0];if(stream)groupCallRenderRemote(peerId,stream,c.video)};
   pc.oniceconnectionstatechange=()=>{if(pc.iceConnectionState==='failed')groupCallStatus('Связь с одним из участников не установлена. Проверьте TURN-сервер.')};
   if(initiator)entry.offerPromise=(async()=>{const offer=await pc.createOffer();await pc.setLocalDescription(offer);const {error}=await groupCallSignal(c,'offer',peerId,{sdp:offer.sdp,group:true,video:c.video});if(error)throw error})().catch(e=>{console.warn(e);groupCallStatus('Ошибка соединения с участником: '+e.message)});
@@ -44,7 +44,7 @@ async function groupCallPollSignals(){
       await entry.pc.setRemoteDescription({type:'answer',sdp:s.payload.sdp});entry.remoteSet=true;
       for(const ice of entry.pendingIce)await entry.pc.addIceCandidate(ice);entry.pendingIce=[];
     }else if(s.signal_type==='ice'&&s.payload?.candidate){
-      const entry=groupCallEnsurePeer(peer,false);const candidate=new RTCIceCandidate(s.payload.candidate);
+      const entry=groupCallEnsurePeer(peer,false);const candidate=new RTCIceCandidate(s.payload);
       if(entry.pc.remoteDescription)await entry.pc.addIceCandidate(candidate);else entry.pendingIce.push(candidate);
     }else if(['hangup','left','reject','decline'].includes(s.signal_type)){
       const entry=c.peers.get(peer);if(entry){entry.pc.close();c.peers.delete(peer)}
