@@ -1,11 +1,71 @@
 const http = require("node:http");
 const { Readable } = require("node:stream");
+const crypto = require("node:crypto");
 
 const SUPABASE_ORIGIN = "https://dczdjaqehqaashdkpnqh.supabase.co";
 const ALLOWED_PREFIXES = ["/auth/v1/", "/rest/v1/", "/storage/v1/"];
 const ALLOWED_METHODS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]);
 const PORT = Number(process.env.PORT || 3000);
 const SUPABASE_PUBLIC_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "";
+const TURN_URLS = (process.env.NEXCHAT_TURN_URLS || "").split(/[;,]/).map(value => value.trim()).filter(value => /^turns?:/i.test(value));
+const TURN_REST_SECRET = process.env.NEXCHAT_TURN_REST_SECRET || "";
+const TURN_CREDENTIAL_TTL = Math.min(Math.max(Number(process.env.NEXCHAT_TURN_CREDENTIAL_TTL || 600), 120), 3600);
+const turnRate = new Map();
+
+function getClientIp(req) {
+  return (req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
+}
+
+function allowTurnRequest(ip) {
+  const now = Date.now();
+  const entry = turnRate.get(ip);
+  if (!entry || now - entry.startedAt > 60000) {
+    turnRate.set(ip, { startedAt: now, count: 1 });
+    if (turnRate.size > 2000) {
+      for (const [key, value] of turnRate) if (now - value.startedAt > 60000) turnRate.delete(key);
+    }
+    return true;
+  }
+  entry.count += 1;
+  return entry.count <= 30;
+}
+
+async function issueTurnCredentials(req, res) {
+  if (!TURN_REST_SECRET || TURN_URLS.length === 0) {
+    return sendJson(res, 503, { error: "TURN is not configured" });
+  }
+  if (!allowTurnRequest(getClientIp(req))) {
+    return sendJson(res, 429, { error: "Too many TURN credential requests" });
+  }
+  const authorization = req.headers.authorization || "";
+  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  if (!match) return sendJson(res, 401, { error: "Authentication required" });
+
+  try {
+    const authResponse = await fetch(`${SUPABASE_ORIGIN}/auth/v1/user`, {
+      headers: { apikey: SUPABASE_PUBLIC_KEY, authorization: `Bearer ${match[1]}` }
+    });
+    if (!authResponse.ok) return sendJson(res, 401, { error: "Invalid or expired session" });
+    const authUser = await authResponse.json();
+    if (!authUser || typeof authUser.id !== "string" || !authUser.id) {
+      return sendJson(res, 401, { error: "Invalid user session" });
+    }
+
+    const expiresAt = Math.floor(Date.now() / 1000) + TURN_CREDENTIAL_TTL;
+    const username = `${expiresAt}:${authUser.id}`;
+    const credential = crypto.createHmac("sha1", TURN_REST_SECRET).update(username).digest("base64");
+    return sendJson(res, 200, {
+      iceServers: [
+        ...TURN_URLS.map(url => ({ urls: url, username, credential })),
+        { urls: "stun:stun.l.google.com:19302" },
+        { urls: "stun:stun.cloudflare.com:3478" }
+      ],
+      expiresAt
+    });
+  } catch {
+    return sendJson(res, 502, { error: "Could not verify session" });
+  }
+}
 const CORS_HEADERS = "authorization, apikey, content-type, prefer, x-upsert, range, x-client-info, x-supabase-api-version, accept-profile, content-profile, content-range, cache-control, x-nexchat-client";
 
 function sendJson(res, status, value) {
@@ -34,6 +94,11 @@ const server = http.createServer(async (req, res) => {
       "access-control-max-age": "86400"
     });
     return res.end();
+  }
+
+  if (url.pathname === "/webrtc/turn-credentials") {
+    if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
+    return issueTurnCredentials(req, res);
   }
 
   if (url.pathname === "/config") {
