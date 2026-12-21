@@ -44,9 +44,9 @@ jobs:
           for (const path of ['docs/index.html', 'web/index.html']) {
             const html = fs.readFileSync(path, 'utf8');
             if (!html.includes('NEXCHAT')) throw new Error(path + ': missing app content');
-            const scripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+            const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
             for (const [index, match] of scripts.entries()) {
-              if (/\\bsrc\\s*=/.test(match[1])) continue;
+              if (/\bsrc\s*=/.test(match[1])) continue;
               new vm.Script(match[2], { filename: path + '#inline-script-' + index });
             }
             console.log(path + ': ' + scripts.length + ' script tags checked');
