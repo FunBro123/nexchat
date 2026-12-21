@@ -675,13 +675,23 @@ object SupabaseChat {
         }
     }
 
-    fun downloadChatMediaForPlayback(context: Context, signedUrl: String, messageId: String): ChatApiResult<java.io.File> {
+    fun downloadChatMediaForPlayback(context: Context, signedUrl: String, messageId: String, mimeType: String?, fileName: String?): ChatApiResult<java.io.File> {
         var output: java.io.File? = null
         return try {
             require(signedUrl.startsWith("https://")) { "Небезопасная ссылка на аудио." }
             val safeId = messageId.replace(Regex("[^A-Za-z0-9_-]"), "_")
             val cacheDir = java.io.File(context.cacheDir, "voice-playback").apply { mkdirs() }
-            output = java.io.File(cacheDir, "$safeId.m4a")
+            val mime = mimeType.orEmpty().substringBefore(";").trim().lowercase(Locale.ROOT)
+            val sourceName = fileName.orEmpty().lowercase(Locale.ROOT)
+            val extension = when {
+                mime == "audio/webm" || mime.contains("webm") || sourceName.endsWith(".webm") -> "webm"
+                mime == "audio/ogg" || mime.contains("ogg") || sourceName.endsWith(".ogg") || sourceName.endsWith(".opus") -> "ogg"
+                mime == "audio/mpeg" || mime == "audio/mp3" || sourceName.endsWith(".mp3") -> "mp3"
+                mime == "audio/wav" || mime == "audio/x-wav" || sourceName.endsWith(".wav") -> "wav"
+                mime == "audio/3gpp" || sourceName.endsWith(".3gp") -> "3gp"
+                else -> "m4a"
+            }
+            output = java.io.File(cacheDir, "$safeId.$extension")
             output!!.delete()
             val connection = (URL(signedUrl).openConnection() as HttpURLConnection).apply {
                 connectTimeout = 20000
@@ -692,6 +702,10 @@ object SupabaseChat {
             try {
                 if (connection.responseCode !in 200..299) {
                     throw java.io.IOException("Не удалось загрузить голосовое сообщение (HTTP ${connection.responseCode}).")
+                }
+                val responseMime = connection.contentType.orEmpty().substringBefore(";").trim().lowercase(Locale.ROOT)
+                if (responseMime.contains("text/html") || responseMime.contains("application/json")) {
+                    throw java.io.IOException("Сервер вернул не аудиофайл. Проверь доступ к вложению.")
                 }
                 val length = connection.contentLengthLong
                 if (length > 50L * 1024L * 1024L) throw java.io.IOException("Голосовое сообщение больше 50 МБ.")
