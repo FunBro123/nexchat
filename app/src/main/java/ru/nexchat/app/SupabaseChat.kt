@@ -1573,6 +1573,8 @@ object SupabaseChat {
                 val (audienceCode, audienceRaw) = request("POST", "/rest/v1/story_audience_users", accessToken, rows.toString())
                 if (audienceCode !in 200..299) {
                     request("DELETE", "/rest/v1/stories?id=eq.${URLEncoder.encode(storyId, "UTF-8")}", accessToken)
+                    val encodedPath = mediaPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+                    request("DELETE", "/storage/v1/object/story-media/$encodedPath", accessToken)
                     return ChatApiResult(false, message = errorMessage(audienceCode, audienceRaw))
                 }
             }
