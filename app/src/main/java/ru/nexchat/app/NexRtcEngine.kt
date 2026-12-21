@@ -138,10 +138,10 @@ class NexRtcEngine(
 
             if (video) startCamera()
             onState(
-                if (turnUrls.isNotEmpty() && turnUsername.isNotBlank() && turnCredential.isNotBlank()) {
-                    "Медиа готово. Ожидаем соединение…"
+                if (iceServers.any { it.urls.any { url -> url.startsWith("turn:") || url.startsWith("turns:") } }) {
+                    "Медиа готово. TURN настроен, ожидаем соединение…"
                 } else {
-                    "Медиа готово. Если соединение не установится, может потребоваться TURN-сервер."
+                    "Медиа готово. Ожидаем соединение через доступные STUN-серверы…"
                 }
             )
         } catch (e: Exception) {
