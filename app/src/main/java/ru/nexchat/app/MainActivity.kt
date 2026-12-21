@@ -174,6 +174,7 @@ private fun NexChatApp() {
     var session by remember { mutableStateOf<AuthSession?>(null) }
     var userId by remember { mutableStateOf("") }
     var chats by remember { mutableStateOf(emptyList<NexChat>()) }
+    var stories by remember { mutableStateOf(emptyList<NexStory>()) }
     var selectedChat by remember { mutableStateOf<NexChat?>(null) }
     var messages by remember { mutableStateOf(emptyList<NexMessage>()) }
     var loadingOlderMessages by remember { mutableStateOf(false) }
@@ -726,6 +727,7 @@ private fun NexChatApp() {
                     onOpenChat = { selectedChat = it; messages = emptyList(); loadingOlderMessages = false; noOlderMessages = false; page = "chat" },
                     onCalls = { page = "calls" },
                     onCommunities = { page = "communities" },
+                    onStories = { page = "stories" },
                     onProfile = {
                         page = "profile"
                         profileNotice = ""
@@ -748,6 +750,64 @@ private fun NexChatApp() {
                                 } else profileNotice = result.message
                             }
                             profileBusy = false
+                        }
+                    }
+                )
+                "stories" -> StoriesScreen(
+                    stories = stories,
+                    contacts = chats.filter { !it.isGroup && !it.peerUserId.isNullOrBlank() }.distinctBy { it.peerUserId },
+                    currentUserId = userId,
+                    accessToken = session?.accessToken.orEmpty(),
+                    notice = notice,
+                    onBack = { page = "home" },
+                    onRefresh = {
+                        scope.launch {
+                            val loaded = withContext(Dispatchers.IO) { SupabaseChat.listStories(session!!.accessToken) }
+                            if (loaded.success) stories = loaded.value.orEmpty() else notice = loaded.message
+                        }
+                    },
+                    onPublish = { uri, audience, selectedIds, caption ->
+                        val active = session
+                        if (active == null) notice = "Сначала войди в аккаунт."
+                        else scope.launch {
+                            notice = "Загружаю историю…"
+                            val mime = context.contentResolver.getType(uri) ?: "application/octet-stream"
+                            val name = runCatching {
+                                context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                                    val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+                                    if (cursor.moveToFirst() && index >= 0) cursor.getString(index) else "story"
+                                } ?: "story"
+                            }.getOrDefault("story")
+                            val storyId = UUID.randomUUID().toString()
+                            val uploaded = withContext(Dispatchers.IO) {
+                                SupabaseChat.uploadStoryMedia(active.accessToken, userId, storyId, context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("Не удалось открыть файл."), mime, name)
+                            }
+                            if (uploaded.success && uploaded.value != null) {
+                                val saved = withContext(Dispatchers.IO) {
+                                    SupabaseChat.createStory(active.accessToken, storyId, userId, uploaded.value!!, mime, caption, audience, selectedIds)
+                                }
+                                if (saved.success) {
+                                    val loaded = withContext(Dispatchers.IO) { SupabaseChat.listStories(active.accessToken) }
+                                    if (loaded.success) stories = loaded.value.orEmpty()
+                                    notice = "История опубликована."
+                                } else notice = saved.message
+                            } else notice = uploaded.message
+                        }
+                    },
+                    onDelete = { story ->
+                        val active = session
+                        if (active != null) scope.launch {
+                            val result = withContext(Dispatchers.IO) { SupabaseChat.deleteStory(active.accessToken, story) }
+                            notice = if (result.success) "История удалена." else result.message
+                            val loaded = withContext(Dispatchers.IO) { SupabaseChat.listStories(active.accessToken) }
+                            if (loaded.success) stories = loaded.value.orEmpty()
+                        }
+                    },
+                    onReact = { story, emoji ->
+                        val active = session
+                        if (active != null) scope.launch {
+                            val result = withContext(Dispatchers.IO) { SupabaseChat.reactToStory(active.accessToken, story.id, userId, emoji) }
+                            if (!result.success) notice = result.message
                         }
                     }
                 )
@@ -1424,7 +1484,7 @@ private fun HomeScreen(
             IconButton(onClick = onNewChat) { Icon(Icons.Default.Add, "Новый чат", tint = Cyan) }
         }
         TextButton(onClick = onNewGroup, modifier = Modifier.padding(start = 14.dp)) { Text("＋ Создать группу", color = Cyan) }
-        TextButton(onClick = onCommunities, modifier = Modifier.padding(start = 14.dp)) { Text("◈ Сообщества и каналы", color = Cyan) }
+        TextButton(onClick = onCommunities, modifier = Modifier.padding(start = 14.dp)) { Text("◈ Сообщества и каналы", color = Cyan) }\n        TextButton(onClick = onStories, modifier = Modifier.padding(start = 14.dp)) { Text("◉ Истории", color = Cyan) }
         if (chats.isEmpty()) {
             Column(Modifier.fillMaxWidth().weight(1f).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Default.ChatBubble, null, tint = Accent, modifier = Modifier.size(48.dp))
