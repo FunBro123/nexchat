@@ -1632,7 +1632,7 @@ private fun LoginScreen(
 private fun HomeScreen(
     chats: List<NexChat>, onNewChat: () -> Unit, onNewGroup: () -> Unit,
     onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit, onCalls: () -> Unit,
-    onCommunities: () -> Unit
+    onCommunities: () -> Unit, onStories: () -> Unit
 ) {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
