@@ -55,6 +55,7 @@ data class NexMessageReceipt(
     val displayName: String
 )
 data class ChatApiResult<T>(val success: Boolean, val value: T? = null, val message: String = "")
+data class NexStory(val id: String, val ownerId: String, val mediaPath: String, val mediaMime: String, val caption: String, val audience: String, val createdAt: String, val expiresAt: String)
 
 object SupabaseChat {
     @Volatile private var appContext: Context? = null
