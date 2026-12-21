@@ -1635,4 +1635,31 @@ object SupabaseChat {
         } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось удалить историю.") }
     }
 
+
+    fun listStoryCloseFriends(accessToken: String, ownerId: String): ChatApiResult<List<String>> {
+        return try {
+            val owner = URLEncoder.encode(ownerId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/story_close_friends?select=friend_id&owner_id=eq.$owner", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            ChatApiResult(true, (0 until array.length()).mapNotNull { array.optJSONObject(it)?.optString("friend_id")?.takeIf(String::isNotBlank) })
+        } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось загрузить близких друзей.") }
+    }
+
+    fun replaceStoryCloseFriends(accessToken: String, ownerId: String, friendIds: List<String>): ChatApiResult<Boolean> {
+        return try {
+            val owner = URLEncoder.encode(ownerId, "UTF-8")
+            val (deleteCode, deleteRaw) = request("DELETE", "/rest/v1/story_close_friends?owner_id=eq.$owner", accessToken)
+            if (deleteCode !in 200..299) return ChatApiResult(false, message = errorMessage(deleteCode, deleteRaw))
+            val ids = friendIds.distinct().filter { it.isNotBlank() && it != ownerId }
+            if (ids.isNotEmpty()) {
+                val rows = JSONArray()
+                ids.forEach { rows.put(JSONObject().put("owner_id", ownerId).put("friend_id", it)) }
+                val (code, raw) = request("POST", "/rest/v1/story_close_friends", accessToken, rows.toString())
+                if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            }
+            ChatApiResult(true, true)
+        } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось сохранить близких друзей.") }
+    }
+
 }
