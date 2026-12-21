@@ -1558,7 +1558,6 @@ private fun AdminScreen(
  }
 }
 @Composable
-@Composable
 private fun VerifiedBadge() {
     Box(
         modifier = Modifier
@@ -1576,6 +1575,7 @@ private fun VerifiedBadge() {
     }
 }
 
+@Composable
 private fun AdminBadgeEditor(profile:NexAdminProfile,enabled:Boolean,onSave:(String?,String?,String?)->Unit){
  var type by remember(profile.id,profile.badgeType){mutableStateOf(profile.badgeType.orEmpty())}
  var label by remember(profile.id,profile.badgeLabel){mutableStateOf(profile.badgeLabel.orEmpty())}
