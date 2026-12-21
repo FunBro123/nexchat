@@ -511,7 +511,8 @@ private fun NexChatApp() {
                     callStartedAtMillis = System.currentTimeMillis()
                 }
             },
-            onRemoteVideo = { remoteVideoTrack = it }
+            onRemoteVideo = { remoteVideoTrack = it },
+            configuredIceServers = withContext(Dispatchers.IO) { NexTurnConfig.load(active.accessToken) }
         )
         callEngine = engine
         engine.start(activeCallVideo)
@@ -618,7 +619,8 @@ private fun NexChatApp() {
             onRemoteVideo = { peerId, track ->
                 if (track == null) groupRemoteTracks.remove(peerId) else groupRemoteTracks[peerId] = track
                 remoteVideoTrack = groupRemoteTracks.values.firstOrNull()
-            }
+            },
+            configuredIceServers = withContext(Dispatchers.IO) { NexTurnConfig.load(active.accessToken) }
         )
         groupCallEngine = engine
         engine.start(activeCallVideo)
