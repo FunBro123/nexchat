@@ -1651,7 +1651,8 @@ private fun HomeScreen(
             IconButton(onClick = onNewChat) { Icon(Icons.Default.Add, "Новый чат", tint = Cyan) }
         }
         TextButton(onClick = onNewGroup, modifier = Modifier.padding(start = 14.dp)) { Text("＋ Создать группу", color = Cyan) }
-        TextButton(onClick = onCommunities, modifier = Modifier.padding(start = 14.dp)) { Text("◈ Сообщества и каналы", color = Cyan) }\n        TextButton(onClick = onStories, modifier = Modifier.padding(start = 14.dp)) { Text("◉ Истории", color = Cyan) }
+        TextButton(onClick = onCommunities, modifier = Modifier.padding(start = 14.dp)) { Text("◈ Сообщества и каналы", color = Cyan) }
+        TextButton(onClick = onStories, modifier = Modifier.padding(start = 14.dp)) { Text("◉ Истории", color = Cyan) }
         if (chats.isEmpty()) {
             Column(Modifier.fillMaxWidth().weight(1f).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Default.ChatBubble, null, tint = Accent, modifier = Modifier.size(48.dp))
