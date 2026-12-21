@@ -1619,7 +1619,7 @@ object SupabaseChat {
     fun reactToStory(accessToken: String, storyId: String, userId: String, emoji: String): ChatApiResult<Boolean> {
         return try {
             val body = JSONObject().put("story_id", storyId).put("user_id", userId).put("emoji", emoji).toString()
-            val (code, raw) = request("POST", "/rest/v1/story_reactions", accessToken, body, "resolution=merge-duplicates")
+            val (code, raw) = request("POST", "/rest/v1/story_reactions", accessToken, body, "resolution=ignore-duplicates")
             if (code in 200..299) ChatApiResult(true, true) else ChatApiResult(false, message = errorMessage(code, raw))
         } catch (e: Exception) { ChatApiResult(false, message = "Не удалось отправить реакцию.") }
     }
