@@ -1552,6 +1552,24 @@ private fun AdminScreen(
  }
 }
 @Composable
+@Composable
+private fun VerifiedBadge() {
+    Box(
+        modifier = Modifier
+            .size(18.dp)
+            .background(Color(0xFF2788FF), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "✓",
+            color = Color.White,
+            fontSize = 12.sp,
+            lineHeight = 12.sp,
+            fontWeight = FontWeight.Black
+        )
+    }
+}
+
 private fun AdminBadgeEditor(profile:NexAdminProfile,enabled:Boolean,onSave:(String?,String?,String?)->Unit){
  var type by remember(profile.id,profile.badgeType){mutableStateOf(profile.badgeType.orEmpty())}
  var label by remember(profile.id,profile.badgeLabel){mutableStateOf(profile.badgeLabel.orEmpty())}
@@ -1559,7 +1577,7 @@ private fun AdminBadgeEditor(profile:NexAdminProfile,enabled:Boolean,onSave:(Str
  var expanded by remember{mutableStateOf(false)}
  val choices=listOf("" to "Без галочки","developer" to "Разработчик","blogger" to "Блогер","verified" to "Подтверждённый профиль","other" to "Другая отметка")
  Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF151D2D)).padding(13.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
-  Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(profile.displayName.ifBlank{profile.username},color=Color.White,fontWeight=FontWeight.SemiBold);Text("@${profile.username}",color=Muted,fontSize=11.sp)};if(!profile.badgeLabel.isNullOrBlank())Text("✓",color=Color(0xFF2788FF),fontSize=20.sp,fontWeight=FontWeight.Black)}
+  Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text(profile.displayName.ifBlank{profile.username},color=Color.White,fontWeight=FontWeight.SemiBold);Text("@${profile.username}",color=Muted,fontSize=11.sp)};if(!profile.badgeLabel.isNullOrBlank())VerifiedBadge()}
   Box{OutlinedButton(onClick={expanded=true},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(choices.firstOrNull{it.first==type}?.second?:"Выбрать статус")};DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}){choices.forEach{(v,t)->DropdownMenuItem(text={Text(t)},onClick={type=v;expanded=false})}}}
   OutlinedTextField(label,{label=it.take(120)},modifier=Modifier.fillMaxWidth(),label={Text("Подпись рядом с галочкой")},enabled=enabled,singleLine=true)
   OutlinedTextField(platform,{platform=it.take(40)},modifier=Modifier.fillMaxWidth(),label={Text("Площадка, например YouTube")},enabled=enabled,singleLine=true)
@@ -1850,7 +1868,7 @@ private fun ProfileScreen(
         Text("Настрой имя, ник и фотографию профиля.", color = Muted, fontSize = 12.sp)
         if (!badgeLabel.isNullOrBlank()) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                Text("✓", color = Color(0xFF2788FF), fontSize = 19.sp, fontWeight = FontWeight.Black)
+                VerifiedBadge()
                 Column {
                     Text(badgeLabel, color = Color(0xFF8EBEFF), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                     if (!badgePlatform.isNullOrBlank()) Text(badgePlatform, color = Muted, fontSize = 11.sp)
@@ -1928,7 +1946,7 @@ private fun UserSearchScreen(
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(user.displayName, color = Color.White, fontWeight = FontWeight.SemiBold)
-                            if (!user.badgeLabel.isNullOrBlank()) Text(" ✓", color = Color(0xFF2788FF), fontWeight = FontWeight.Black)
+                            if (!user.badgeLabel.isNullOrBlank()) VerifiedBadge()
                         }
                         if (!user.badgeLabel.isNullOrBlank()) Text(user.badgeLabel, color = Color(0xFF8EBEFF), fontSize = 10.sp)
                         Text("@${user.username}", color = Cyan, fontSize = 12.sp)
