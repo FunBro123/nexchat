@@ -58,7 +58,7 @@ async function groupCallSyncParticipants(){
   if(error)throw error;
   const joined=(data||[]).filter(p=>p.status==='joined'&&p.user_id!==user.id).map(p=>p.user_id);
   for(const peer of joined){
-    if(!c.peers.has(peer)&&user.id.localeCompare(peer)<0)groupCallEnsurePeer(peer,true);
+    if(!c.peers.has(peer)&&user.id<peer)groupCallEnsurePeer(peer,true);
   }
   groupCallStatus('Групповой звонок · участников: '+((data||[]).filter(p=>p.status==='joined').length));
 }
