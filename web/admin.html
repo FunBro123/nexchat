@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090711"><title>Админ-панель · NEXCHAT</title>
+<style>
+:root{color-scheme:dark;--bg:#090711;--panel:#141020;--line:#302642;--muted:#a49ab8;--text:#f7f3ff;--purple:#8a5cff;--blue:#2788ff}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 20% -10%,#302052 0,transparent 42%),var(--bg);color:var(--text);font:15px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;min-height:100dvh;padding:18px}
+main{width:min(980px,100%);margin:0 auto}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0 20px}.brand{font-weight:900;font-size:23px;letter-spacing:1px}.brand span{color:#b18aff}.muted{color:var(--muted);font-size:13px}.panel{background:#12101d;border:1px solid var(--line);border-radius:18px;padding:18px;margin:12px 0}.field{width:100%;background:#0e0b17;border:1px solid #3b3150;border-radius:11px;padding:12px;color:var(--text);margin:5px 0 9px;min-width:0}.btn{border:0;border-radius:11px;padding:11px 15px;background:linear-gradient(135deg,#8a5cff,#633de0);color:white;font-weight:700;cursor:pointer;margin:4px}.btn.secondary{background:#29213b}.btn.danger{background:#793447}.notice{min-height:18px;color:#8ee4c0;font-size:13px;margin:8px 0}.notice.error{color:#ff9aab}.user{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px;padding:13px 0;border-bottom:1px solid #302642}.user:last-child{border-bottom:0}.user-info{min-width:0;overflow-wrap:anywhere}.user-controls{display:grid;grid-template-columns:1fr 1fr;gap:7px;min-width:0}.badge{display:inline-grid;place-items:center;background:var(--blue);color:white;border-radius:50%;width:17px;height:17px;font-size:11px;margin-left:5px;vertical-align:middle}.row-actions{grid-column:1/-1}.hidden{display:none!important}
+@media(max-width:650px){body{padding:9px}.panel{padding:13px}.user{grid-template-columns:1fr}.user-controls{grid-template-columns:1fr 1fr}.top{align-items:flex-start}}
+</style>
+</head>
+<body><main>
+<header class="top"><div><div class="brand">NEX<span>CHAT</span> · ADMIN</div><div class="muted">Защищённое управление сервисом</div></div><a class="btn secondary" href="./index.html">Вернуться в NEXCHAT</a></header>
+<section id="status" class="panel">Проверяем авторизацию…</section>
+<section id="workspace" class="hidden">
+<div class="panel"><h2>Официальные галочки</h2><p class="muted">Выдавай и снимай отметки, задавай подписи и указывай площадку блогера.</p><input id="search" class="field" placeholder="Поиск по нику или имени"><button class="btn" id="search-btn">Найти пользователей</button><div id="notice" class="notice"></div></div>
+<div class="panel"><h3>Пользователи</h3><div id="users" class="muted">Загрузка…</div></div>
+<div class="panel"><h3>Журнал действий</h3><button class="btn secondary" id="audit-btn">Обновить журнал</button><div id="audit" class="muted"></div></div>
+<div class="panel"><h3>Безопасность</h3><button class="btn secondary" id="password-btn">Сменить пароль администратора</button></div>
+</section>
+</main>
+<script src="./config.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let db=null,adminPassword='',people=[];
+function notice(t,bad=false){$('notice').textContent=t||'';$('notice').classList.toggle('error',bad)}
+function status(t){$('status').innerHTML=t}
+async function boot(){
+ try{
+  const c=window.NEXCHAT_SUPABASE_CONFIG;if(!c?.supabaseUrl||!c?.supabaseKey)throw Error('Не найдена конфигурация NEXCHAT.');
+  db=window.supabase.createClient(c.supabaseUrl,c.supabaseKey);
+  const {data:{session},error}=await db.auth.getSession();if(error)throw error;
+  if(!session){status('Войди в свой аккаунт NEXCHAT, затем открой админ-панель снова. <p><a class="btn" href="./index.html">Открыть вход</a></p>');return}
+  const {data:isAdmin,error:adminError}=await db.rpc('admin_is_current_user');if(adminError)throw adminError;
+  if(!isAdmin){status('<b>Доступ запрещён.</b><p class="muted">Эта учётная запись не назначена администратором.</p>');return}
+  const {data:hasPassword,error:passError}=await db.rpc('admin_password_is_set');if(passError)throw passError;
+  if(!hasPassword){setupPassword();return}
+  loginPassword();
+ }catch(e){status('<b>Ошибка:</b> '+esc(e.message||'Не удалось проверить доступ.'))}
+}
+function setupPassword(){
+ status('<h2>Первоначальная настройка владельца</h2><p class="muted">Только заранее назначенный владелец может создать пароль. Никакой другой пользователь не может занять это место.</p><input id="new-pass" class="field" type="password" autocomplete="new-password" placeholder="Новый пароль, минимум 12 символов"><input id="repeat-pass" class="field" type="password" autocomplete="new-password" placeholder="Повтори пароль"><div id="setup-notice" class="notice"></div><button class="btn" id="setup-btn">Создать пароль администратора</button>');
+ $('setup-btn').onclick=async()=>{const p=$('new-pass').value,r=$('repeat-pass').value;if(p.length<12||p!==r){$('setup-notice').textContent='Минимум 12 символов; поля должны совпадать.';$('setup-notice').classList.add('error');return}try{const {error}=await db.rpc('admin_set_password',{p_new_password:p,p_current_password:null});if(error)throw error;adminPassword=p;showWorkspace();await loadPeople('')}catch(e){$('setup-notice').textContent=e.message||'Не удалось создать пароль';$('setup-notice').classList.add('error')}}
+}
+function loginPassword(){
+ status('<h2>Вход в админ-панель</h2><p class="muted">Пароль администратора не сохраняется в браузере.</p><input id="admin-pass" class="field" type="password" autocomplete="current-password" placeholder="Пароль администратора"><div id="login-notice" class="notice"></div><button class="btn" id="login-btn">Войти</button>');
+ $('login-btn').onclick=async()=>{adminPassword=$('admin-pass').value;try{const {data,error}=await db.rpc('admin_list_profiles',{p_password:adminPassword,p_search:'',p_limit:1});if(error)throw error;showWorkspace();await loadPeople('')}catch(e){adminPassword='';$('login-notice').textContent='Неверный пароль или нет доступа.';$('login-notice').classList.add('error')}}
+}
+function showWorkspace(){$('status').classList.add('hidden');$('workspace').classList.remove('hidden')}
+async function loadPeople(q){try{const {data,error}=await db.rpc('admin_list_profiles',{p_password:adminPassword,p_search:q||'',p_limit:100});if(error)throw error;people=data||[];renderPeople()}catch(e){notice(e.message||'Не удалось загрузить пользователей',true)}}
+function renderPeople(){
+ $('users').innerHTML=people.map(p=>'<div class="user" data-id="'+p.id+'"><div class="user-info"><b>'+esc(p.display_name||p.username)+'</b>'+(p.badge_label?'<span class="badge" title="'+esc(p.badge_label)+'">✓</span>':'')+'<div class="muted">@'+esc(p.username)+'</div><div class="muted">'+esc(p.badge_label||'Без официальной отметки')+'</div></div><div class="user-controls"><select class="field" data-type><option value="">Без галочки</option><option value="developer" '+(p.badge_type==='developer'?'selected':'')+'>Разработчик</option><option value="blogger" '+(p.badge_type==='blogger'?'selected':'')+'>Блогер</option><option value="verified" '+(p.badge_type==='verified'?'selected':'')+'>Подтверждённый профиль</option><option value="other" '+(p.badge_type==='other'?'selected':'')+'>Другая отметка</option></select><input class="field" data-label maxlength="120" placeholder="Подпись у галочки" value="'+esc(p.badge_label||'')+'"><input class="field" data-platform maxlength="40" placeholder="Площадка, например YouTube" value="'+esc(p.badge_platform||'')+'"><div class="row-actions"><button class="btn" data-action="save">Сохранить</button><button class="btn danger" data-action="remove">Снять галочку</button></div></div></div>').join('')||'Пользователи не найдены.';
+}
+$('users').onclick=async e=>{const b=e.target.closest('[data-action]');if(!b)return;const row=b.closest('.user'),id=row.dataset.id;try{let args;if(b.dataset.action==='remove')args={p_password:adminPassword,p_user_id:id,p_badge_type:null,p_badge_label:null,p_badge_platform:null};else{const type=row.querySelector('[data-type]').value||null,label=row.querySelector('[data-label]').value.trim()||null,platform=row.querySelector('[data-platform]').value.trim()||null;if(type&&!label)throw Error('Укажи подпись для галочки.');args={p_password:adminPassword,p_user_id:id,p_badge_type:type,p_badge_label:label,p_badge_platform:platform}}const {error}=await db.rpc('admin_set_profile_badge',args);if(error)throw error;notice('Изменения сохранены.');await loadPeople($('search').value.trim())}catch(err){notice(err.message||'Не удалось сохранить статус.',true)}};
+$('search-btn').onclick=()=>loadPeople($('search').value.trim());
+$('audit-btn').onclick=async()=>{try{const {data,error}=await db.rpc('admin_list_audit',{p_password:adminPassword,p_limit:50});if(error)throw error;$('audit').innerHTML=(data||[]).map(x=>'<div style="padding:8px 0;border-bottom:1px solid #302642"><b>'+esc(x.action)+'</b><div class="muted">'+esc(x.created_at)+'</div></div>').join('')||'Записей пока нет.'}catch(e){notice(e.message||'Не удалось открыть журнал.',true)}};
+$('password-btn').onclick=()=>{const current=prompt('Текущий пароль администратора');if(current===null)return;const next=prompt('Новый пароль (минимум 12 символов)');if(!next)return;if(next.length<12){notice('Новый пароль слишком короткий.',true);return}const repeat=prompt('Повтори новый пароль');if(next!==repeat){notice('Пароли не совпадают.',true);return}db.rpc('admin_set_password',{p_new_password:next,p_current_password:current}).then(({error})=>{if(error)notice(error.message,true);else{adminPassword=next;notice('Пароль изменён.')}})};
+boot();
+</script></body></html>
