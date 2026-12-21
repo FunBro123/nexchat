@@ -1431,6 +1431,138 @@ private fun NexChatApp() {
     }
 }
 
+
+@Composable
+private fun StoriesScreen(
+    stories: List<NexStory>,
+    contacts: List<NexChat>,
+    currentUserId: String,
+    accessToken: String,
+    notice: String,
+    onBack: () -> Unit,
+    onRefresh: () -> Unit,
+    onPublish: (Uri, String, List<String>, String) -> Unit,
+    onDelete: (NexStory) -> Unit,
+    onReact: (NexStory, String) -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var pickedUri by remember { mutableStateOf<Uri?>(null) }
+    var caption by remember { mutableStateOf("") }
+    var audience by remember { mutableStateOf("contacts") }
+    var audienceMenu by remember { mutableStateOf(false) }
+    val selectedIds = remember { mutableStateListOf<String>() }
+    var selectedStory by remember { mutableStateOf<NexStory?>(null) }
+    var signedUrl by remember(selectedStory?.id) { mutableStateOf<String?>(null) }
+    var viewerNotice by remember { mutableStateOf("") }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { pickedUri = uri; runCatching { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } }
+    }
+    LaunchedEffect(selectedStory?.id, accessToken) {
+        val story = selectedStory ?: return@LaunchedEffect
+        val link = withContext(Dispatchers.IO) { SupabaseChat.createStorySignedUrl(accessToken, story.mediaPath) }
+        signedUrl = link.value
+        if (story.ownerId != currentUserId) {
+            val viewed = withContext(Dispatchers.IO) { SupabaseChat.markStoryViewed(accessToken, story.id, currentUserId) }
+            if (!viewed.success) viewerNotice = viewed.message
+        }
+    }
+    val audienceNames = mapOf(
+        "everyone" to "Все пользователи",
+        "contacts" to "Мои контакты",
+        "close_friends" to "Близкие друзья",
+        "selected" to "Только выбранные",
+        "contacts_except" to "Контакты, кроме выбранных"
+    )
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Назад", tint = Color.White) }
+            Text("Истории", color = Color.White, fontSize = 23.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            TextButton(onClick = onRefresh) { Text("Обновить", color = Cyan) }
+        }
+        Text("Фото и видео доступны 24 часа. Доступ проверяется сервером.", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+        Button(onClick = { picker.launch(arrayOf("image/*", "video/*")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(if (pickedUri == null) "Выбрать фото или видео" else "Выбрать другой файл")
+        }
+        if (pickedUri != null) {
+            Text("Файл выбран", color = Green, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp))
+            OutlinedTextField(caption, { caption = it.take(500) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp), label = { Text("Подпись (до 500 символов)") }, singleLine = true)
+            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                OutlinedButton(onClick = { audienceMenu = true }, modifier = Modifier.fillMaxWidth()) { Text("Кто увидит: ${audienceNames[audience]}") }
+                DropdownMenu(expanded = audienceMenu, onDismissRequest = { audienceMenu = false }) {
+                    audienceNames.forEach { (key, label) -> DropdownMenuItem(text = { Text(label) }, onClick = { audience = key; audienceMenu = false; selectedIds.clear() }) }
+                }
+            }
+            if (audience == "selected" || audience == "contacts_except") {
+                Text("Выбери пользователей:", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(start = 20.dp, top = 8.dp))
+                LazyColumn(Modifier.heightIn(max = 160.dp)) {
+                    items(contacts, key = { it.peerUserId.orEmpty() }) { contact ->
+                        val id = contact.peerUserId.orEmpty()
+                        Row(Modifier.fillMaxWidth().clickable { if (id in selectedIds) selectedIds.remove(id) else if (id.isNotBlank()) selectedIds.add(id) }.padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = id in selectedIds, onCheckedChange = { checked -> if (checked && id !in selectedIds) selectedIds.add(id) else selectedIds.remove(id) })
+                            Text(contact.title, color = Color.White)
+                        }
+                    }
+                }
+            }
+            Button(onClick = { pickedUri?.let { onPublish(it, audience, selectedIds.toList(), caption) }; pickedUri = null; caption = ""; selectedIds.clear() }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), enabled = audience !in listOf("selected", "contacts_except") || selectedIds.isNotEmpty()) {
+                Text("Опубликовать историю")
+            }
+        }
+        if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+        if (stories.isEmpty()) {
+            Column(Modifier.fillMaxSize().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                Text("Пока нет историй", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Опубликуй фото или видео — оно будет доступно 24 часа.", color = Muted, fontSize = 12.sp)
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 20.dp)) {
+                items(stories, key = { it.id }) { story ->
+                    Row(Modifier.fillMaxWidth().clickable { selectedStory = story; viewerNotice = "" }.padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(if (story.ownerId == currentUserId) "Вы" else story.ownerId.take(1), 46)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Text(if (story.ownerId == currentUserId) "Ваша история" else "История пользователя", color = Color.White, fontWeight = FontWeight.SemiBold)
+                            Text(if (story.caption.isBlank()) "Фото или видео · 24 часа" else story.caption, color = Muted, fontSize = 12.sp, maxLines = 1)
+                        }
+                        Text(if (story.ownerId == currentUserId) "Моя" else "Открыть", color = Cyan, fontSize = 12.sp)
+                    }
+                    HorizontalDivider(color = Color(0xFF1B2638))
+                }
+            }
+        }
+    }
+    if (selectedStory != null) {
+        val story = selectedStory!!
+        androidx.compose.ui.window.Dialog(onDismissRequest = { selectedStory = null }) {
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(Panel).padding(14.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (story.ownerId == currentUserId) "Ваша история" else "История", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    IconButton(onClick = { selectedStory = null }) { Icon(Icons.Default.ArrowBack, "Закрыть", tint = Color.White) }
+                }
+                if (signedUrl == null) {
+                    Text("Загружаю…", color = Muted, modifier = Modifier.padding(24.dp))
+                } else if (story.mediaMime.startsWith("video/")) {
+                    AndroidView(factory = { ctx ->
+                        android.widget.VideoView(ctx).apply {
+                            setVideoURI(Uri.parse(signedUrl))
+                            setOnPreparedListener { it.isLooping = true; start() }
+                        }
+                    }, modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp))
+                } else {
+                    AsyncImage(model = signedUrl, contentDescription = "История", modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp).clip(RoundedCornerShape(12.dp)))
+                }
+                if (story.caption.isNotBlank()) Text(story.caption, color = Color.White, modifier = Modifier.padding(vertical = 10.dp))
+                if (viewerNotice.isNotBlank()) Text(viewerNotice, color = Muted, fontSize = 11.sp)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    listOf("❤️", "🔥", "😂", "👍").forEach { emoji ->
+                        TextButton(onClick = { onReact(story, emoji) }, enabled = story.ownerId != currentUserId) { Text(emoji) }
+                    }
+                    if (story.ownerId == currentUserId) TextButton(onClick = { onDelete(story); selectedStory = null }) { Text("Удалить", color = Color(0xFFFF7895)) }
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun LoginScreen(
     email: String, onEmail: (String) -> Unit,
