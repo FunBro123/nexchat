@@ -1429,6 +1429,10 @@ private fun NexChatApp() {
     }
 
     LaunchedEffect(page, session?.accessToken, userId) {
+        if (page == "stories" && session != null && userId.isNotBlank()) {
+            val loaded = withContext(Dispatchers.IO) { SupabaseChat.listStories(session!!.accessToken) }
+            if (loaded.success) stories = loaded.value.orEmpty() else notice = loaded.message
+        }
         if (page == "home" && session != null && userId.isNotBlank()) {
             while (true) {
                 reloadChats()
