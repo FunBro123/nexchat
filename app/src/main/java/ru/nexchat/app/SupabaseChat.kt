@@ -7,6 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.UUID
+import java.util.Locale
 import java.time.Instant
 
 data class NexUser(val id: String, val email: String)
