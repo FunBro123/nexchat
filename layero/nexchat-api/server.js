@@ -10,6 +10,8 @@ const SUPABASE_PUBLIC_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABAS
 const TURN_URLS = (process.env.NEXCHAT_TURN_URLS || "").split(/[;,]/).map(value => value.trim()).filter(value => /^turns?:/i.test(value));
 const TURN_REST_SECRET = process.env.NEXCHAT_TURN_REST_SECRET || "";
 const TURN_CREDENTIAL_TTL = Math.min(Math.max(Number(process.env.NEXCHAT_TURN_CREDENTIAL_TTL || 600), 120), 3600);
+const CLOUDFLARE_TURN_KEY_ID = process.env.CLOUDFLARE_TURN_KEY_ID || "";
+const CLOUDFLARE_TURN_KEY_SECRET = process.env.CLOUDFLARE_TURN_KEY_SECRET || "";
 const turnRate = new Map();
 
 function getClientIp(req) {
@@ -30,29 +32,62 @@ function allowTurnRequest(ip) {
   return entry.count <= 30;
 }
 
+async function verifyNexchatSession(req) {
+  const authorization = req.headers.authorization || "";
+  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  if (!match) return { error: 401 };
+  const authResponse = await fetch(`${SUPABASE_ORIGIN}/auth/v1/user`, {
+    headers: { apikey: SUPABASE_PUBLIC_KEY, authorization: `Bearer ${match[1]}` }
+  });
+  if (!authResponse.ok) return { error: 401 };
+  const authUser = await authResponse.json();
+  if (!authUser || typeof authUser.id !== "string" || !authUser.id) return { error: 401 };
+  return { userId: authUser.id };
+}
+
 async function issueTurnCredentials(req, res) {
-  if (!TURN_REST_SECRET || TURN_URLS.length === 0) {
-    return sendJson(res, 503, { error: "TURN is not configured" });
-  }
   if (!allowTurnRequest(getClientIp(req))) {
     return sendJson(res, 429, { error: "Too many TURN credential requests" });
   }
-  const authorization = req.headers.authorization || "";
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
-  if (!match) return sendJson(res, 401, { error: "Authentication required" });
-
   try {
-    const authResponse = await fetch(`${SUPABASE_ORIGIN}/auth/v1/user`, {
-      headers: { apikey: SUPABASE_PUBLIC_KEY, authorization: `Bearer ${match[1]}` }
-    });
-    if (!authResponse.ok) return sendJson(res, 401, { error: "Invalid or expired session" });
-    const authUser = await authResponse.json();
-    if (!authUser || typeof authUser.id !== "string" || !authUser.id) {
-      return sendJson(res, 401, { error: "Invalid user session" });
+    const session = await verifyNexchatSession(req);
+    if (session.error) return sendJson(res, session.error, { error: "Authentication required or session expired" });
+
+    // Prefer managed Cloudflare TURN when configured. The key secret stays on this server.
+    if (CLOUDFLARE_TURN_KEY_ID && CLOUDFLARE_TURN_KEY_SECRET) {
+      const response = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(CLOUDFLARE_TURN_KEY_ID)}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${CLOUDFLARE_TURN_KEY_SECRET}`,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({
+            ttl: TURN_CREDENTIAL_TTL,
+            customIdentifier: `nexchat:${session.userId}`
+          })
+        }
+      );
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        console.error("Cloudflare TURN credential request failed:", response.status, detail.slice(0, 300));
+        return sendJson(res, 502, { error: "Cloudflare TURN credentials are temporarily unavailable" });
+      }
+      const data = await response.json();
+      if (!Array.isArray(data.iceServers) || data.iceServers.length === 0) {
+        return sendJson(res, 502, { error: "Cloudflare returned an invalid ICE server configuration" });
+      }
+      res.setHeader("x-nexchat-turn-provider", "cloudflare");
+      return sendJson(res, 200, { iceServers: data.iceServers, expiresIn: TURN_CREDENTIAL_TTL });
     }
 
+    // Backward-compatible self-hosted coturn mode.
+    if (!TURN_REST_SECRET || TURN_URLS.length === 0) {
+      return sendJson(res, 503, { error: "TURN is not configured" });
+    }
     const expiresAt = Math.floor(Date.now() / 1000) + TURN_CREDENTIAL_TTL;
-    const username = `${expiresAt}:${authUser.id}`;
+    const username = `${expiresAt}:${session.userId}`;
     const credential = crypto.createHmac("sha1", TURN_REST_SECRET).update(username).digest("base64");
     return sendJson(res, 200, {
       iceServers: [
@@ -62,8 +97,9 @@ async function issueTurnCredentials(req, res) {
       ],
       expiresAt
     });
-  } catch {
-    return sendJson(res, 502, { error: "Could not verify session" });
+  } catch (error) {
+    console.error("TURN credential generation failed:", error?.message || error);
+    return sendJson(res, 502, { error: "Could not generate TURN credentials" });
   }
 }
 const CORS_HEADERS = "authorization, apikey, content-type, prefer, x-upsert, range, x-client-info, x-supabase-api-version, accept-profile, content-profile, content-range, cache-control, x-nexchat-client";
