@@ -32,14 +32,14 @@ async function groupCallPollSignals(){
   for(const s of data||[]){
     if(c.seen.has(s.id))continue;c.seen.add(s.id);
     const peer=s.from_user_id;if(!peer||peer===user.id)continue;
-    if(s.signal_type==='offer'&&s.payload?.group){
+    if(s.signal_type==='offer'){
       const entry=groupCallEnsurePeer(peer,false);if(!entry)continue;
       if(entry.pc.signalingState!=='stable')continue;
       await entry.pc.setRemoteDescription({type:'offer',sdp:s.payload.sdp});entry.remoteSet=true;
       for(const ice of entry.pendingIce)await entry.pc.addIceCandidate(ice);entry.pendingIce=[];
       const answer=await entry.pc.createAnswer();await entry.pc.setLocalDescription(answer);
       const sent=await groupCallSignal(c,'answer',peer,{sdp:answer.sdp,group:true});if(sent.error)throw sent.error;
-    }else if(s.signal_type==='answer'&&s.payload?.group){
+    }else if(s.signal_type==='answer'){
       const entry=c.peers.get(peer);if(!entry||entry.pc.remoteDescription)continue;
       await entry.pc.setRemoteDescription({type:'answer',sdp:s.payload.sdp});entry.remoteSet=true;
       for(const ice of entry.pendingIce)await entry.pc.addIceCandidate(ice);entry.pendingIce=[];
