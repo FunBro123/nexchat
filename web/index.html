@@ -291,9 +291,9 @@ function initThemePicker(){
  const picker=document.getElementById('theme-choice');
  if(!picker)return;
  const media=window.matchMedia('(prefers-color-scheme: dark)');
- let saved='system';
- try{saved=localStorage.getItem('nexchat-theme')||'system'}catch(e){}
- if(!['light','dark','system'].includes(saved))saved='system';
+ let saved='dark';
+ try{saved=localStorage.getItem('nexchat-theme')||'dark'}catch(e){}
+ if(!['light','dark','system'].includes(saved))saved='dark';
  function apply(mode){
   const dark=mode==='dark'||(mode==='system'&&media.matches);
   document.documentElement.dataset.theme=dark?'dark':'light';
