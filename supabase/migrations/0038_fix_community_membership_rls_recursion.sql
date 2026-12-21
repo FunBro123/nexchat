@@ -16,7 +16,7 @@ AS $function$
   );
 $function$;
 
-REVOKE ALL ON FUNCTION public.is_community_public(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.is_community_public(uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.is_community_public(uuid) TO authenticated;
 
 DROP POLICY IF EXISTS "Visible community memberships" ON public.community_members;
