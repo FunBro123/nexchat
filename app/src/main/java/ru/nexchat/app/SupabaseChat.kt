@@ -1527,4 +1527,111 @@ object SupabaseChat {
         }
     }
 
+
+    fun uploadStoryMedia(accessToken: String, userId: String, storyId: String, input: java.io.InputStream, mimeType: String, fileName: String): ChatApiResult<String> {
+        return try {
+            val bytes = input.use { it.readBytes() }
+            if (bytes.isEmpty() || bytes.size > 50 * 1024 * 1024) return ChatApiResult(false, message = "Фото или видео должно быть не больше 50 МБ.")
+            if (!(mimeType.startsWith("image/") || mimeType.startsWith("video/"))) return ChatApiResult(false, message = "Поддерживаются только фото и видео.")
+            val tokenResult = accessTokenForStorageUpload(accessToken)
+            val token = tokenResult.value
+            if (!tokenResult.success || token.isNullOrBlank()) return ChatApiResult(false, message = tokenResult.message)
+            val safeName = fileName.substringAfterLast('/').replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "story" }
+            val path = "$userId/$storyId/${UUID.randomUUID()}-$safeName"
+            val encoded = path.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+            val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/story-media/" + encoded).openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"; doOutput = true; connectTimeout = 15000; readTimeout = 120000
+                setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Content-Type", mimeType)
+                setRequestProperty("x-upsert", "false")
+                setFixedLengthStreamingMode(bytes.size)
+            }
+            try {
+                connection.outputStream.use { it.write(bytes) }
+                val status = connection.responseCode
+                if (status !in 200..299) ChatApiResult(false, message = errorMessage(status, connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()))
+                else ChatApiResult(true, path)
+            } finally { connection.disconnect() }
+        } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось загрузить историю.") }
+    }
+
+    fun createStory(accessToken: String, storyId: String, userId: String, mediaPath: String, mimeType: String, caption: String, audience: String, selectedUserIds: List<String> = emptyList()): ChatApiResult<Boolean> {
+        return try {
+            if (audience !in listOf("everyone", "contacts", "close_friends", "selected", "contacts_except")) return ChatApiResult(false, message = "Неизвестная аудитория истории.")
+            if (audience in listOf("selected", "contacts_except") && selectedUserIds.isEmpty()) return ChatApiResult(false, message = "Выбери пользователей для этой аудитории.")
+            val story = JSONObject().put("id", storyId).put("owner_id", userId).put("media_path", mediaPath)
+                .put("media_mime", mimeType).put("caption", caption.take(500)).put("audience", audience)
+                .put("expires_at", Instant.now().plusSeconds(86400).toString())
+            val (code, raw) = request("POST", "/rest/v1/stories", accessToken, story.toString(), "return=representation")
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            if (selectedUserIds.isNotEmpty() && audience in listOf("selected", "contacts_except")) {
+                val rows = JSONArray()
+                selectedUserIds.distinct().filter { it != userId }.forEach { id ->
+                    rows.put(JSONObject().put("story_id", storyId).put("owner_id", userId).put("user_id", id).put("included", audience == "selected"))
+                }
+                val (audienceCode, audienceRaw) = request("POST", "/rest/v1/story_audience_users", accessToken, rows.toString())
+                if (audienceCode !in 200..299) {
+                    request("DELETE", "/rest/v1/stories?id=eq.${URLEncoder.encode(storyId, "UTF-8")}", accessToken)
+                    return ChatApiResult(false, message = errorMessage(audienceCode, audienceRaw))
+                }
+            }
+            ChatApiResult(true, true)
+        } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось опубликовать историю.") }
+    }
+
+    fun listStories(accessToken: String): ChatApiResult<List<NexStory>> {
+        return try {
+            val now = URLEncoder.encode(Instant.now().toString(), "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/stories?select=id,owner_id,media_path,media_mime,caption,audience,created_at,expires_at&expires_at=gt.$now&order=created_at.desc&limit=300", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val items = (0 until array.length()).mapNotNull { i ->
+                val x = array.optJSONObject(i) ?: return@mapNotNull null
+                NexStory(x.optString("id"), x.optString("owner_id"), x.optString("media_path"), x.optString("media_mime"), x.optString("caption"), x.optString("audience"), x.optString("created_at"), x.optString("expires_at"))
+            }
+            ChatApiResult(true, items)
+        } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось загрузить истории.") }
+    }
+
+    fun createStorySignedUrl(accessToken: String, path: String): ChatApiResult<String> {
+        return try {
+            val encoded = path.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+            val (code, raw) = request("POST", "/storage/v1/object/sign/story-media/$encoded", accessToken, JSONObject().put("expiresIn", 900).toString())
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw))
+            else {
+                val signed = JSONObject(raw).optString("signedURL")
+                val absolute = if (signed.startsWith("http")) signed else BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1" + signed
+                if (absolute.isBlank()) ChatApiResult(false, message = "Сервер не вернул ссылку на историю.") else ChatApiResult(true, absolute)
+            }
+        } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось открыть историю.") }
+    }
+
+    fun markStoryViewed(accessToken: String, storyId: String, viewerId: String): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("story_id", storyId).put("viewer_id", viewerId).put("viewed_at", Instant.now().toString()).toString()
+            val (code, raw) = request("POST", "/rest/v1/story_views", accessToken, body, "resolution=merge-duplicates")
+            if (code in 200..299) ChatApiResult(true, true) else ChatApiResult(false, message = errorMessage(code, raw))
+        } catch (e: Exception) { ChatApiResult(false, message = "Не удалось отметить просмотр.") }
+    }
+
+    fun reactToStory(accessToken: String, storyId: String, userId: String, emoji: String): ChatApiResult<Boolean> {
+        return try {
+            val body = JSONObject().put("story_id", storyId).put("user_id", userId).put("emoji", emoji).toString()
+            val (code, raw) = request("POST", "/rest/v1/story_reactions", accessToken, body, "resolution=merge-duplicates")
+            if (code in 200..299) ChatApiResult(true, true) else ChatApiResult(false, message = errorMessage(code, raw))
+        } catch (e: Exception) { ChatApiResult(false, message = "Не удалось отправить реакцию.") }
+    }
+
+    fun deleteStory(accessToken: String, story: NexStory): ChatApiResult<Boolean> {
+        return try {
+            val id = URLEncoder.encode(story.id, "UTF-8")
+            val (code, raw) = request("DELETE", "/rest/v1/stories?id=eq.$id", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val encoded = story.mediaPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
+            request("DELETE", "/storage/v1/object/story-media/$encoded", accessToken)
+            ChatApiResult(true, true)
+        } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось удалить историю.") }
+    }
+
 }
