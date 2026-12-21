@@ -3220,7 +3220,7 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                 // This avoids indefinite ExoPlayer buffering through the API proxy.
                                 loading = true
                                 val localAudio = withContext(Dispatchers.IO) {
-                                    val downloaded = SupabaseChat.downloadChatMediaForPlayback(context, audioUrl, message.id)
+                                    val downloaded = SupabaseChat.downloadChatMediaForPlayback(context, audioUrl, message.id, message.attachmentMime, message.attachmentName)
                                     if (!downloaded.success) throw IllegalStateException(downloaded.message)
                                     downloaded.value ?: throw IllegalStateException("Не удалось сохранить аудио для воспроизведения.")
                                 }
@@ -3263,7 +3263,12 @@ private fun AudioMessageBubble(message: NexMessage, accessToken: String) {
                                         if (player === exo) player = null
                                     }
                                 })
-                                val mediaItem = androidx.media3.common.MediaItem.fromUri(Uri.fromFile(localAudio))
+                                val mediaItem = androidx.media3.common.MediaItem.Builder()
+                                    .setUri(Uri.fromFile(localAudio))
+                                    .apply {
+                                        message.attachmentMime?.substringBefore(";")?.trim()?.takeIf { it.startsWith("audio/") }?.let { setMimeType(it) }
+                                    }
+                                    .build()
                                 exo.setMediaItem(mediaItem)
                                 exo.prepare()
                                 exo.playWhenReady = true
