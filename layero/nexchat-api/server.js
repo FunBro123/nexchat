@@ -34,7 +34,7 @@ function allowTurnRequest(ip) {
 
 async function verifyNexchatSession(req) {
   const authorization = req.headers.authorization || "";
-  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\s+(.+)$/i);
   if (!match) return { error: 401 };
   const authResponse = await fetch(`${SUPABASE_ORIGIN}/auth/v1/user`, {
     headers: { apikey: SUPABASE_PUBLIC_KEY, authorization: `Bearer ${match[1]}` }
@@ -78,7 +78,6 @@ async function issueTurnCredentials(req, res) {
       if (!Array.isArray(data.iceServers) || data.iceServers.length === 0) {
         return sendJson(res, 502, { error: "Cloudflare returned an invalid ICE server configuration" });
       }
-      res.setHeader("x-nexchat-turn-provider", "cloudflare");
       return sendJson(res, 200, { iceServers: data.iceServers, expiresIn: TURN_CREDENTIAL_TTL });
     }
 
