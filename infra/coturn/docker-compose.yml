@@ -1,0 +1,27 @@
+services:
+  coturn:
+    image: coturn/coturn:4.6
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - --no-cli
+      - --no-tls
+      - --no-dtls
+      - --fingerprint
+      - --lt-cred-mech
+      - --use-auth-secret
+      - --static-auth-secret=${TURN_REST_SECRET}
+      - --realm=${TURN_REALM}
+      - --listening-port=3478
+      - --min-port=49160
+      - --max-port=49200
+      - --listening-ip=0.0.0.0
+      - --external-ip=${TURN_PUBLIC_IP}
+      - --no-multicast-peers
+      - --no-cli
+    environment:
+      TURN_REST_SECRET: ${TURN_REST_SECRET:?Set TURN_REST_SECRET in the deployment environment}
+      TURN_REALM: ${TURN_REALM:?Set TURN_REALM in the deployment environment}
+      TURN_PUBLIC_IP: ${TURN_PUBLIC_IP:?Set TURN_PUBLIC_IP in the deployment environment}
+    volumes:
+      - ./turnserver-data:/var/lib/coturn
