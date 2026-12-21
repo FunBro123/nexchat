@@ -2661,7 +2661,7 @@ private fun ChatScreen(
                         }
                         Column(
                             Modifier.widthIn(max = 260.dp).clip(RoundedCornerShape(16.dp))
-                                .background(if (message.senderId == currentUserId) Color(0xFF253B70) else Panel)
+                                .then(if (message.senderId == currentUserId) Modifier.background(Color(0xCC31558C)) else Modifier.liquidGlass(RoundedCornerShape(16.dp)))
                                 .clickable { if (!previewUrl.isNullOrBlank()) { imagePreviewUrl = previewUrl; imagePreviewName = message.attachmentName ?: "Изображение" } }.padding(8.dp)
                         ) {
                             if (previewUrl != null) {
@@ -2683,7 +2683,7 @@ private fun ChatScreen(
                             color = Color.White, fontSize = 14.sp,
                             modifier = Modifier.widthIn(max = 290.dp)
                                 .clip(RoundedCornerShape(18.dp))
-                                .background(if (message.senderId == currentUserId) Brush.horizontalGradient(listOf(Accent, Color(0xFF344A8A))) else Brush.horizontalGradient(listOf(Panel, Panel)))
+                                .then(if (message.senderId == currentUserId) Modifier.background(Brush.horizontalGradient(listOf(Accent.copy(alpha = .9f), Color(0xFF344A8A).copy(alpha = .9f)))) else Modifier.liquidGlass(RoundedCornerShape(18.dp)))
                                 .padding(13.dp)
                         )
                     }
