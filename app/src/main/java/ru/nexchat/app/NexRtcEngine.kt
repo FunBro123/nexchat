@@ -31,7 +31,8 @@ class NexRtcEngine(
     context: Context,
     private val sendSignal: (type: String, payload: JSONObject) -> Unit,
     private val onState: (String) -> Unit,
-    private val onRemoteVideo: (VideoTrack?) -> Unit
+    private val onRemoteVideo: (VideoTrack?) -> Unit,
+    private val configuredIceServers: List<PeerConnection.IceServer>? = null
 ) {
     private val appContext = context.applicationContext
     private val eglBase = EglBase.create()
@@ -111,22 +112,21 @@ class NexRtcEngine(
                 setEnabled(true)
                 setVolume(1.0)
             }
-            val iceServers = mutableListOf(
+            val iceServers = configuredIceServers?.toMutableList() ?: mutableListOf(
                 PeerConnection.IceServer.builder("stun:stun.nextcloud.com:443").createIceServer(),
                 PeerConnection.IceServer.builder("stun:stun.sipgate.net:3478").createIceServer()
             )
-            val turnUrls = BuildConfig.NEXCHAT_TURN_URLS
-                .split(',', ';')
-                .map { it.trim() }
-                .filter { it.startsWith("turn:") || it.startsWith("turns:") }
-            val turnUsername = BuildConfig.NEXCHAT_TURN_USERNAME
-            val turnCredential = BuildConfig.NEXCHAT_TURN_CREDENTIAL
-            if (turnUsername.isNotBlank() && turnCredential.isNotBlank()) {
-                turnUrls.forEach { url ->
-                    iceServers += PeerConnection.IceServer.builder(url)
-                        .setUsername(turnUsername)
-                        .setPassword(turnCredential)
-                        .createIceServer()
+            if (configuredIceServers == null) {
+                val turnUrls = BuildConfig.NEXCHAT_TURN_URLS.split(',', ';')
+                    .map { it.trim() }
+                    .filter { it.startsWith("turn:") || it.startsWith("turns:") }
+                val turnUsername = BuildConfig.NEXCHAT_TURN_USERNAME
+                val turnCredential = BuildConfig.NEXCHAT_TURN_CREDENTIAL
+                if (turnUsername.isNotBlank() && turnCredential.isNotBlank()) {
+                    turnUrls.forEach { url ->
+                        iceServers += PeerConnection.IceServer.builder(url)
+                            .setUsername(turnUsername).setPassword(turnCredential).createIceServer()
+                    }
                 }
             }
             val config = PeerConnection.RTCConfiguration(iceServers).apply {
