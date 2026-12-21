@@ -373,6 +373,7 @@ async function storyRefresh(){
  const viewed=new Set((views||[]).map(x=>x.story_id));
  const byOwner=new Map();for(const s of storyRows){if(!byOwner.has(s.owner_id))byOwner.set(s.owner_id,[]);byOwner.get(s.owner_id).push(s)}
  const panel=$('stories-panel');panel.innerHTML='<button class="story-chip" id="story-add-open"><span class="story-ring story-add"><span class="story-initial">＋</span></span><span class="story-label">Добавить</span></button>';
+ $('story-add-open').onclick=storyOpenCreate;
  for(const [owner,items] of byOwner){
   const p=profilesById.get(owner),hasUnseen=items.some(s=>!viewed.has(s.id));
   const b=document.createElement('button');b.className='story-chip';b.innerHTML='<span class="story-ring '+(hasUnseen?'':'seen')+'">'+(p?.avatar_url?'<img src="'+escapeHtml(p.avatar_url)+'">':'<span class="story-initial">'+escapeHtml(initials(storyName(owner)))+'</span>')+'</span><span class="story-label">'+escapeHtml(owner===user.id?'Вы':storyName(owner))+'</span>';
@@ -405,9 +406,6 @@ $('story-publish').onclick=async()=>{
   if(['selected','contacts_except'].includes(audience)){
    const rows=selected.map(user_id=>({story_id:id,owner_id:user.id,user_id,included:audience==='selected'}));
    const {error:ae}=await client.from('story_audience_users').insert(rows);if(ae)throw ae;
-  }
-  if(audience==='close_friends'){
-   const {error:cf}=await client.from('story_close_friends').upsert([...storyCloseFriends].map(friend_id=>({owner_id:user.id,friend_id})),{onConflict:'owner_id,friend_id'});if(cf)throw cf;
   }
   $('story-create').classList.add('story-hidden');await storyRefresh();storyOpenOwner(user.id);
  }catch(e){

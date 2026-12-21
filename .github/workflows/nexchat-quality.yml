@@ -1,0 +1,80 @@
+name: NEXCHAT full quality gate
+
+on:
+  push:
+    branches: [ "main" ]
+    paths:
+      - "docs/**"
+      - "web/**"
+      - "layero/nexchat-api/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/nexchat-quality.yml"
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "docs/**"
+      - "web/**"
+      - "layero/nexchat-api/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/nexchat-quality.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Validate web clients
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Verify web clients are synchronized and scripts parse
+        run: |
+          set -euo pipefail
+          cmp -s docs/index.html web/index.html
+          cmp -s docs/config.js web/config.js
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          for (const path of ['docs/index.html', 'web/index.html']) {
+            const html = fs.readFileSync(path, 'utf8');
+            if (!html.includes('NEXCHAT')) throw new Error(path + ': missing app content');
+            const scripts = [...html.matchAll(/<script\\b([^>]*)>([\\s\\S]*?)<\\/script>/gi)];
+            for (const [index, match] of scripts.entries()) {
+              if (/\\bsrc\\s*=/.test(match[1])) continue;
+              new vm.Script(match[2], { filename: path + '#inline-script-' + index });
+            }
+            console.log(path + ': ' + scripts.length + ' script tags checked');
+          }
+          console.log('Web clients are synchronized; inline JavaScript syntax is valid.');
+          NODE
+  api:
+    name: Validate API proxy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Check API syntax
+        run: node --check layero/nexchat-api/server.js
+  migrations:
+    name: Validate migration files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Check migration files
+        run: |
+          set -euo pipefail
+          test -s supabase/migrations/0037_revoke_anon_group_rpc_access.sql
+          grep -q "revoke execute on function public.delete_group_chat" supabase/migrations/0037_revoke_anon_group_rpc_access.sql
+          grep -q "revoke execute on function public.is_chat_member" supabase/migrations/0037_revoke_anon_group_rpc_access.sql
+          echo "Database hardening migration is present."
