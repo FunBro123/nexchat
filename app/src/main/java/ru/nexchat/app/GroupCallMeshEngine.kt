@@ -31,7 +31,8 @@ class GroupCallMeshEngine(
     context: Context,
     private val sendSignal: (peerId: String, type: String, payload: JSONObject) -> Unit,
     private val onPeerState: (peerId: String, state: String) -> Unit,
-    private val onRemoteVideo: (peerId: String, track: VideoTrack?) -> Unit
+    private val onRemoteVideo: (peerId: String, track: VideoTrack?) -> Unit,
+    private val configuredIceServers: List<PeerConnection.IceServer>? = null
 ) {
     private data class PeerState(
         val connection: PeerConnection,
@@ -96,16 +97,18 @@ class GroupCallMeshEngine(
     fun addPeer(peerId: String, createOffer: Boolean) {
         if (closed || peerId.isBlank() || peers.containsKey(peerId)) return
         try {
-            val iceServers = mutableListOf(
+            val iceServers = configuredIceServers?.toMutableList() ?: mutableListOf(
                 PeerConnection.IceServer.builder("stun:stun.nextcloud.com:443").createIceServer(),
                 PeerConnection.IceServer.builder("stun:stun.sipgate.net:3478").createIceServer()
             )
-            val urls = BuildConfig.NEXCHAT_TURN_URLS.split(',', ';').map { it.trim() }
-                .filter { it.startsWith("turn:") || it.startsWith("turns:") }
-            val username = BuildConfig.NEXCHAT_TURN_USERNAME
-            val credential = BuildConfig.NEXCHAT_TURN_CREDENTIAL
-            if (username.isNotBlank() && credential.isNotBlank()) {
-                urls.forEach { iceServers += PeerConnection.IceServer.builder(it).setUsername(username).setPassword(credential).createIceServer() }
+            if (configuredIceServers == null) {
+                val urls = BuildConfig.NEXCHAT_TURN_URLS.split(',', ';').map { it.trim() }
+                    .filter { it.startsWith("turn:") || it.startsWith("turns:") }
+                val username = BuildConfig.NEXCHAT_TURN_USERNAME
+                val credential = BuildConfig.NEXCHAT_TURN_CREDENTIAL
+                if (username.isNotBlank() && credential.isNotBlank()) {
+                    urls.forEach { iceServers += PeerConnection.IceServer.builder(it).setUsername(username).setPassword(credential).createIceServer() }
+                }
             }
             val config = PeerConnection.RTCConfiguration(iceServers).apply {
                 sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
