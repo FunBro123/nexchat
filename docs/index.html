@@ -410,7 +410,11 @@ $('story-publish').onclick=async()=>{
    const {error:cf}=await client.from('story_close_friends').upsert([...storyCloseFriends].map(friend_id=>({owner_id:user.id,friend_id})),{onConflict:'owner_id,friend_id'});if(cf)throw cf;
   }
   $('story-create').classList.add('story-hidden');await storyRefresh();storyOpenOwner(user.id);
- }catch(e){err.textContent=e.message||'Не удалось опубликовать историю.'}
+ }catch(e){
+  await client.from('stories').delete().eq('id',id).eq('owner_id',user.id);
+  await client.storage.from('story-media').remove([path]);
+  err.textContent=e.message||'Не удалось опубликовать историю.'
+ }
  finally{btn.disabled=false;btn.textContent='Опубликовать'}
 };
 async function storyOpenOwner(ownerId){
