@@ -138,6 +138,7 @@ class NexBackgroundService : Service() {
                     }
 
                     chats.take(30).forEach { chat ->
+                        if (!chat.notificationsEnabled) return@forEach
                         val recent = SupabaseChat.loadMessages(accessToken, chat.id).value.orEmpty()
                         val newest = recent.lastOrNull { it.senderId != userId } ?: return@forEach
                         val key = "last_${chat.id}"
