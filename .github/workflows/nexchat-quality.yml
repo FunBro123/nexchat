@@ -11,7 +11,7 @@ on:
       - "supabase/migrations/**"
       - ".github/workflows/nexchat-quality.yml"
   pull_request:
-    branches: [ "main", "feature/telegram-parity-message-actions", "feature/nexchat-message-search", "feature/nexchat-search-attachments", "feature/nexchat-chat-organization", "feature/nexchat-polls" ]
+    branches: [ "main", "feature/telegram-parity-message-actions", "feature/nexchat-message-search", "feature/nexchat-search-attachments", "feature/nexchat-chat-organization", "feature/nexchat-polls", "feature/nexchat-message-selection" ]
     paths:
       - "docs/**"
       - "web/**"
@@ -75,6 +75,8 @@ jobs:
         run: node --test web/polls.test.cjs
       - name: Test cross-platform media forwarding
         run: node --test web/media-forward.test.cjs
+      - name: Test per-user bulk message hiding
+        run: node --test web/message-selection.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest

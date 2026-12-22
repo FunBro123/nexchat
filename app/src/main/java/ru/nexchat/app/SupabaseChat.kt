@@ -792,6 +792,32 @@ object SupabaseChat {
         }
     }
 
+    private fun loadHiddenMessageIds(accessToken: String): Set<String> {
+        val (code, raw) = request("GET", "/rest/v1/message_hidden_for_users?select=message_id", accessToken)
+        if (code !in 200..299) return emptySet()
+        val rows = JSONArray(raw)
+        return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("message_id")?.takeIf(String::isNotBlank) }.toSet()
+    }
+
+    fun hideMessagesForMe(accessToken: String, userId: String, messageIds: List<String>): ChatApiResult<Boolean> {
+        return try {
+            val ids = messageIds.map(String::trim).filter(String::isNotBlank).distinct().take(100)
+            if (userId.isBlank() || ids.isEmpty()) return ChatApiResult(false, message = "Выбери сообщения для скрытия.")
+            val rows = JSONArray()
+            ids.forEach { id -> rows.put(JSONObject().put("user_id", userId).put("message_id", id)) }
+            val (code, raw) = request(
+                "POST",
+                "/rest/v1/message_hidden_for_users?on_conflict=user_id,message_id",
+                accessToken,
+                rows.toString(),
+                "resolution=merge-duplicates,return=minimal"
+            )
+            if (code in 200..299) ChatApiResult(true, true) else ChatApiResult(false, message = errorMessage(code, raw))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось скрыть выбранные сообщения.")
+        }
+    }
+
     fun deleteMessage(accessToken: String, chatId: String, message: NexMessage): ChatApiResult<Boolean> {
         return try {
             val id = URLEncoder.encode(message.id, "UTF-8")
@@ -1018,6 +1044,7 @@ object SupabaseChat {
         val (code, raw) = request("GET", path, accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val array = JSONArray(raw)
+        val hiddenIds = loadHiddenMessageIds(accessToken)
         val messages = (0 until array.length()).mapNotNull { index ->
             val item = array.optJSONObject(index) ?: return@mapNotNull null
             NexMessage(
@@ -1030,7 +1057,7 @@ object SupabaseChat {
                 item.optLong("attachment_size").takeIf { it > 0 }
             )
         }
-        ChatApiResult(true, messages.reversed())
+        ChatApiResult(true, messages.filterNot { it.id in hiddenIds }.reversed())
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось загрузить сообщения.")
         }
@@ -1074,7 +1101,8 @@ object SupabaseChat {
             }
             appendRows(bodyRaw)
             appendRows(fileRaw)
-            ChatApiResult(true, combined.values.sortedBy { it.createdAt }.takeLast(100))
+            val hiddenIds = loadHiddenMessageIds(accessToken)
+            ChatApiResult(true, combined.values.filterNot { it.id in hiddenIds }.sortedBy { it.createdAt }.takeLast(100))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось выполнить поиск сообщений и файлов.")
         }

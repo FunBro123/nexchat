@@ -2458,7 +2458,9 @@ private fun ChatScreen(
     var messageSearchStatus by remember(chat.id) { mutableStateOf("") }
     var messageSearchBusy by remember(chat.id) { mutableStateOf(false) }
     var pollVotes by remember(chat.id) { mutableStateOf(emptyList<NexPollVote>()) }
-    val displayedMessages = if (messageSearchActive) messageSearchResults else messages
+    var selectedMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
+    var locallyHiddenMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
+    val displayedMessages = (if (messageSearchActive) messageSearchResults else messages).filterNot { it.id in locallyHiddenMessageIds }
     var groupRoster by remember(chat.id) { mutableStateOf(emptyList<NexGroupMember>()) }
     var typingCount by remember(chat.id) { mutableIntStateOf(0) }
     var reactionCounts by remember(chat.id) { mutableStateOf<Map<String, Map<String, Int>>>(emptyMap()) }
@@ -2744,6 +2746,30 @@ private fun ChatScreen(
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
+        if (selectedMessageIds.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(selectedMessageIds.size.toString() + " выбрано", color = Cyan, modifier = Modifier.weight(1f))
+                TextButton(onClick = { selectedMessageIds = emptySet() }) { Text("Отмена", color = Muted) }
+                TextButton(onClick = {
+                    val ids = selectedMessageIds.toList()
+                    scope.launch {
+                        val hidden = withContext(Dispatchers.IO) {
+                            SupabaseChat.hideMessagesForMe(accessToken, currentUserId, ids)
+                        }
+                        if (hidden.success) {
+                            locallyHiddenMessageIds = locallyHiddenMessageIds + ids
+                            selectedMessageIds = emptySet()
+                            selectedDeleteMessageId = null
+                            recordNotice = "Сообщения скрыты только у тебя."
+                        } else recordNotice = hidden.message
+                    }
+                }) { Text("Скрыть у меня", color = Color(0xFFFF9292)) }
+            }
+        }
         if (messageSearchActive) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
@@ -2846,9 +2872,16 @@ private fun ChatScreen(
                 ) {
                 Row(
                     Modifier.fillMaxWidth().combinedClickable(
-                        onClick = { if (selectedDeleteMessageId == message.id) selectedDeleteMessageId = null },
-                        onLongClick = { selectedDeleteMessageId = if (selectedDeleteMessageId == message.id) null else message.id }
-                    ),
+                        onClick = {
+                            if (selectedMessageIds.isNotEmpty()) {
+                                selectedMessageIds = if (message.id in selectedMessageIds) selectedMessageIds - message.id else selectedMessageIds + message.id
+                            } else if (selectedDeleteMessageId == message.id) selectedDeleteMessageId = null
+                        },
+                        onLongClick = {
+                            selectedDeleteMessageId = null
+                            selectedMessageIds = if (message.id in selectedMessageIds) selectedMessageIds - message.id else selectedMessageIds + message.id
+                        }
+                    ).then(if (message.id in selectedMessageIds) Modifier.background(Color(0x334D9FFF), RoundedCornerShape(14.dp)) else Modifier),
                     horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
