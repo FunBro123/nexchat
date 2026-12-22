@@ -60,7 +60,11 @@ object SupabaseAuth {
         }
     }
 
-    private fun post(path: String, body: JSONObject): AuthCallResult {
+    private fun post(
+        path: String,
+        body: JSONObject,
+        allowEmptySuccess: Boolean = false
+    ): AuthCallResult {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
@@ -77,10 +81,13 @@ object SupabaseAuth {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrNull()
-            if (status in 200..299 && json != null) {
-                val access = json.optString("access_token")
-                val refresh = json.optString("refresh_token")
-                val email = json.optJSONObject("user")?.optString("email").orEmpty()
+            if (status in 200..299) {
+                if (json == null && !allowEmptySuccess) {
+                    return AuthCallResult(false, "Некорректный ответ сервера.")
+                }
+                val access = json?.optString("access_token").orEmpty()
+                val refresh = json?.optString("refresh_token").orEmpty()
+                val email = json?.optJSONObject("user")?.optString("email").orEmpty()
                 val session = if (access.isNotBlank() && refresh.isNotBlank()) AuthSession(access, refresh, email) else null
                 AuthCallResult(true, "Запрос выполнен.", session)
             } else {

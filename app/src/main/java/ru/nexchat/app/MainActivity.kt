@@ -698,13 +698,28 @@ private fun NexChatApp() {
             when (page) {
                 "login" -> LoginScreen(
                     email, { email = it }, password, { password = it },
-                    isRegister, { isRegister = it }, busy, notice
+                    isRegister, { isRegister = it }, busy, notice,
+                    onForgotPassword = {
+                        val cleanEmail = email.trim()
+                        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                            notice = "Сначала введи адрес электронной почты."
+                        } else {
+                            val recoveryUrl = "https://nexchat-web-162f.onrender.com/?mode=request-reset"
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(recoveryUrl)))
+                            }.onFailure {
+                                notice = "Не удалось открыть страницу восстановления. Попробуй ещё раз."
+                            }
+                        }
+                    }
                 ) {
                     val cleanEmail = email.trim()
                     if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
                         notice = "Введи корректный адрес электронной почты."
-                    } else if (password.length < 8) {
-                        notice = "Пароль должен содержать минимум 8 символов."
+                    } else if (isRegister && password.length < 8) {
+                        notice = "Пароль при регистрации должен содержать минимум 8 символов."
+                    } else if (password.isBlank()) {
+                        notice = "Введи пароль."
                     } else {
                         busy = true
                         notice = ""
@@ -1752,7 +1767,9 @@ private fun LoginScreen(
     email: String, onEmail: (String) -> Unit,
     password: String, onPassword: (String) -> Unit,
     isRegister: Boolean, onMode: (Boolean) -> Unit,
-    busy: Boolean, notice: String, onSubmit: () -> Unit
+    busy: Boolean, notice: String,
+    onForgotPassword: () -> Unit,
+    onSubmit: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 26.dp),
@@ -1770,10 +1787,15 @@ private fun LoginScreen(
         Text("Бесплатный вход по электронной почте", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp, bottom = 22.dp))
         OutlinedTextField(email, onEmail, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Электронная почта", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, enabled = !busy)
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Пароль (минимум 8 символов)", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, enabled = !busy, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Пароль", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, enabled = !busy, visualTransformation = PasswordVisualTransformation())
         if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         Spacer(Modifier.height(22.dp))
         GradientButton(if (busy) "Подожди…" else if (isRegister) "Зарегистрироваться" else "Войти", !busy, onSubmit)
+        if (!isRegister) {
+            TextButton(onClick = onForgotPassword, enabled = !busy) {
+                Text("Забыли пароль?", color = Cyan)
+            }
+        }
         TextButton(onClick = { onMode(!isRegister) }, enabled = !busy) {
             Text(if (isRegister) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться", color = Cyan)
         }
