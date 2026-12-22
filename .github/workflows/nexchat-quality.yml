@@ -65,6 +65,8 @@ jobs:
         run: node --test web/story-audience.test.cjs
       - name: Test message actions and drafts
         run: node --test web/message-actions-migration.test.cjs
+      - name: Test cross-platform message search
+        run: node --test web/message-search.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
