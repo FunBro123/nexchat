@@ -1628,32 +1628,36 @@ object SupabaseChat {
 
     fun createStory(accessToken: String, storyId: String, userId: String, mediaPath: String, mimeType: String, caption: String, audience: String, selectedUserIds: List<String> = emptyList()): ChatApiResult<Boolean> {
         return try {
-            if (audience !in listOf("everyone", "contacts", "close_friends", "selected", "contacts_except")) return ChatApiResult(false, message = "Неизвестная аудитория истории.")
-            if (audience in listOf("selected", "contacts_except") && selectedUserIds.isEmpty()) return ChatApiResult(false, message = "Выбери пользователей для этой аудитории.")
-            val story = JSONObject().put("id", storyId).put("owner_id", userId).put("media_path", mediaPath)
-                .put("media_mime", mimeType).put("caption", caption.take(500)).put("audience", audience)
-                .put("expires_at", Instant.now().plusSeconds(86400).toString())
-            val (code, raw) = request("POST", "/rest/v1/stories", accessToken, story.toString(), "return=representation")
+            if (audience !in listOf("everyone", "contacts", "close_friends", "selected", "contacts_except")) {
+                return ChatApiResult(false, message = "Неизвестная аудитория истории.")
+            }
+            val selected = selectedUserIds.distinct().filter { it != userId }
+            if (audience in listOf("selected", "contacts_except") && selected.isEmpty()) {
+                return ChatApiResult(false, message = "Выбери пользователей для этой аудитории.")
+            }
+            val payload = JSONObject()
+                .put("p_story_id", storyId)
+                .put("p_media_path", mediaPath)
+                .put("p_media_mime", mimeType)
+                .put("p_caption", caption.take(500))
+                .put("p_audience", audience)
+                .put("p_selected_user_ids", JSONArray(selected))
+                .put("p_expires_at", Instant.now().plusSeconds(86400).toString())
+            val (code, raw) = request(
+                "POST",
+                "/rest/v1/rpc/create_story_with_audience",
+                accessToken,
+                payload.toString()
+            )
             if (code !in 200..299) {
                 val encodedPath = mediaPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
                 request("DELETE", "/storage/v1/object/story-media/$encodedPath", accessToken)
                 return ChatApiResult(false, message = errorMessage(code, raw))
             }
-            if (selectedUserIds.isNotEmpty() && audience in listOf("selected", "contacts_except")) {
-                val rows = JSONArray()
-                selectedUserIds.distinct().filter { it != userId }.forEach { id ->
-                    rows.put(JSONObject().put("story_id", storyId).put("owner_id", userId).put("user_id", id).put("included", audience == "selected"))
-                }
-                val (audienceCode, audienceRaw) = request("POST", "/rest/v1/story_audience_users", accessToken, rows.toString())
-                if (audienceCode !in 200..299) {
-                    request("DELETE", "/rest/v1/stories?id=eq.${URLEncoder.encode(storyId, "UTF-8")}", accessToken)
-                    val encodedPath = mediaPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") }
-                    request("DELETE", "/storage/v1/object/story-media/$encodedPath", accessToken)
-                    return ChatApiResult(false, message = errorMessage(audienceCode, audienceRaw))
-                }
-            }
             ChatApiResult(true, true)
-        } catch (e: Exception) { ChatApiResult(false, message = e.message ?: "Не удалось опубликовать историю.") }
+        } catch (e: Exception) {
+            ChatApiResult(false, message = e.message ?: "Не удалось опубликовать историю.")
+        }
     }
 
     fun listStories(accessToken: String): ChatApiResult<List<NexStory>> {
