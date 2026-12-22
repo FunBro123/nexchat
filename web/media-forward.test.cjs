@@ -7,6 +7,7 @@ const api = fs.readFileSync(path.join(root, "app", "src", "main", "java", "ru", 
 const android = fs.readFileSync(path.join(root, "app", "src", "main", "java", "ru", "nexchat", "app", "MainActivity.kt"), "utf8");
 const web = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 const docs = fs.readFileSync(path.join(root, "docs", "index.html"), "utf8");
+// The source-chat read policy predates the destination-upload hardening migration.
 const mediaStoragePolicy = fs.readFileSync(path.join(root, "supabase", "migrations", "0006_chat_media.sql"), "utf8");
 const storagePolicy = fs.readFileSync(path.join(root, "supabase", "migrations", "0048_harden_storage_and_row_updates.sql"), "utf8");
 
