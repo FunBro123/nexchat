@@ -502,7 +502,8 @@ async function handleMessageAction(m,action){if(!activeChat||!user)return;if(act
  const target=targets[choice-1];if(!target)return;
  let copiedPath=null;
  if(m.attachment_path){
-  if(!m.attachment_path.startsWith(activeChat.id+'/')){alert('Путь вложения не соответствует исходному чату.');return}
+  const sourceSegments=m.attachment_path.split('/');
+  if(sourceSegments.length!==3||sourceSegments[0]!==activeChat.id||sourceSegments[1]!==m.sender_id||sourceSegments.some(part=>!part||part==='.'||part==='..')){alert('Путь вложения не соответствует исходному сообщению.');return}
   const safeName=(m.attachment_name||'attachment').split('/').pop().replace(/[^A-Za-z0-9._-]/g,'_').slice(0,90)||'attachment';
   copiedPath=target.id+'/'+user.id+'/'+crypto.randomUUID()+'-'+safeName;
   const {error:copyError}=await client.storage.from('chat-media').copy(m.attachment_path,copiedPath);
