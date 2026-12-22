@@ -977,7 +977,7 @@ object SupabaseChat {
             "&" + URLEncoder.encode(expression.substringBefore("="), "UTF-8") + "=" + URLEncoder.encode(expression.substringAfter("="), "UTF-8")
         }.orEmpty()
         val offsetFilter = if (beforeMessage == null) "&offset=$safeOffset" else ""
-        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&chat_id=eq.$id$cursorFilter&order=created_at.desc,id.desc&limit=100$offsetFilter"
+        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id&chat_id=eq.$id$cursorFilter&order=created_at.desc,id.desc&limit=100$offsetFilter"
         val (code, raw) = request("GET", path, accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val array = JSONArray(raw)
