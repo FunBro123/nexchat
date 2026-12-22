@@ -40,7 +40,8 @@ object SupabaseAuth {
         val encodedRedirect = java.net.URLEncoder.encode(redirectTo, Charsets.UTF_8.name())
         val result = post(
             "/auth/v1/recover?redirect_to=$encodedRedirect",
-            JSONObject().put("email", normalizedEmail)
+            JSONObject().put("email", normalizedEmail),
+            allowEmptySuccess = true
         )
         return if (result.success) {
             result.copy(message = "Если аккаунт с таким адресом существует, письмо для восстановления отправлено. Проверь почту и папку «Спам».")
@@ -76,7 +77,11 @@ object SupabaseAuth {
         }
     }
 
-    private fun post(path: String, body: JSONObject): AuthCallResult {
+    private fun post(
+        path: String,
+        body: JSONObject,
+        allowEmptySuccess: Boolean = false
+    ): AuthCallResult {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
@@ -94,6 +99,9 @@ object SupabaseAuth {
             val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrNull()
             if (status in 200..299) {
+                if (json == null && !allowEmptySuccess) {
+                    return AuthCallResult(false, "Некорректный ответ сервера.")
+                }
                 val access = json?.optString("access_token").orEmpty()
                 val refresh = json?.optString("refresh_token").orEmpty()
                 val email = json?.optJSONObject("user")?.optString("email").orEmpty()
