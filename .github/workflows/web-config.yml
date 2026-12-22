@@ -5,6 +5,7 @@ on:
     branches: ["main"]
     paths:
       - "web/index.html"
+      - "layero/nexchat-api/server.js"
       - ".github/workflows/web-config.yml"
   workflow_dispatch:
 
@@ -24,12 +25,27 @@ jobs:
 
       - name: Generate public Supabase config
         env:
-          SUPABASE_URL: https://dczdjaqehqaashdkpnqh.supabase.co
+          SUPABASE_URL: https://nexchat-main.layero.app
           SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
         run: |
           set -euo pipefail
           test -n "${SUPABASE_ANON_KEY:-}" || {
             echo "::error::GitHub Actions secret SUPABASE_ANON_KEY is missing."
+            exit 1
+          }
+          HEALTH="$(curl --fail --silent --show-error --max-time 25 "${SUPABASE_URL}/health")"
+          echo "$HEALTH" | grep -q '"status":"online"' || {
+            echo "::error::Layero NEXCHAT API health check failed."
+            exit 1
+          }
+          CONFIG="$(curl --fail --silent --show-error --max-time 25 "${SUPABASE_URL}/config")"
+          node -e 'const c=JSON.parse(process.argv[1]); if(!c.supabaseKey || !c.supabaseUrl) process.exit(1)' "$CONFIG" || {
+            echo "::error::Layero API is missing its public Supabase configuration."
+            exit 1
+          }
+          AUTH_HEALTH="$(curl --fail --silent --show-error --max-time 25 -H "apikey: ${SUPABASE_ANON_KEY}" "${SUPABASE_URL}/auth/v1/health")"
+          test -n "$AUTH_HEALTH" || {
+            echo "::error::Layero could not reach Supabase Auth."
             exit 1
           }
           node - <<'NODE'
@@ -38,16 +54,15 @@ jobs:
             supabaseUrl: process.env.SUPABASE_URL,
             supabaseKey: process.env.SUPABASE_ANON_KEY
           };
-          fs.writeFileSync('web/config.js',
-            'window.NEXCHAT_SUPABASE_CONFIG = ' + JSON.stringify(config) + ';',
-            { mode: 0o644 }
-          );
+          const contents = 'window.NEXCHAT_SUPABASE_CONFIG = ' + JSON.stringify(config) + ';';
+          fs.writeFileSync('web/config.js', contents, { mode: 0o644 });
+          fs.writeFileSync('docs/config.js', contents, { mode: 0o644 });
           NODE
 
       - name: Commit generated public config
         run: |
           set -euo pipefail
-          git add web/config.js
+          git add web/config.js docs/config.js
           if git diff --cached --quiet -- web/config.js; then
             echo "Public config is already up to date."
             exit 0

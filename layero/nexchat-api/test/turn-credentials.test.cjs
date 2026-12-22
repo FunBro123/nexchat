@@ -153,3 +153,45 @@ test("static TURN configuration remains available without Cloudflare keys", asyn
     await api.stop();
   }
 });
+
+
+test("auth API requests are throttled per source IP", async () => {
+  const api = await startApi({
+    NEXCHAT_RATE_AUTH_IP_LIMIT: "2",
+    NEXCHAT_RATE_IP_LIMIT: "20"
+  });
+  try {
+    const first = await fetch(api.baseUrl + "/auth/v1/health");
+    const second = await fetch(api.baseUrl + "/auth/v1/health");
+    const third = await fetch(api.baseUrl + "/auth/v1/health");
+    assert.equal(first.status, 200);
+    assert.equal(second.status, 200);
+    assert.equal(third.status, 429);
+    assert.equal(third.headers.get("retry-after"), "60");
+  } finally {
+    await api.stop();
+  }
+});
+
+test("REST API requests are throttled by a hash of the bearer session", async () => {
+  const api = await startApi({
+    NEXCHAT_RATE_REST_LIMIT: "2",
+    NEXCHAT_RATE_IP_LIMIT: "20"
+  });
+  try {
+    const url = api.baseUrl + "/rest/v1/profiles";
+    const headers = { authorization: "Bearer session-token-one" };
+    assert.equal((await fetch(url, { headers })).status, 200);
+    assert.equal((await fetch(url, { headers })).status, 200);
+    const limited = await fetch(url, { headers });
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get("x-nexchat-ratelimit"), "exceeded");
+
+    const separateSession = await fetch(url, {
+      headers: { authorization: "Bearer session-token-two" }
+    });
+    assert.equal(separateSession.status, 200);
+  } finally {
+    await api.stop();
+  }
+});

@@ -1,7 +1,7 @@
 const { URL } = require("node:url");
 
 globalThis.fetch = async (input, init = {}) => {
-  const url = new URL(typeof input === "string" ? input : input.url);
+  const url = new URL(typeof input === "string" ? input : (input.url || input.toString()));
   const headers = new Headers(init.headers || {});
 
   if (url.hostname === "dczdjaqehqaashdkpnqh.supabase.co" && url.pathname === "/auth/v1/user") {
@@ -13,6 +13,16 @@ globalThis.fetch = async (input, init = {}) => {
       return Response.json({ id: "test-user-fail" }, { status: 200 });
     }
     return Response.json({ message: "Unauthorized" }, { status: 401 });
+  }
+
+  if (url.hostname === "dczdjaqehqaashdkpnqh.supabase.co" && url.pathname === "/auth/v1/health") {
+    return Response.json({ status: "ok" }, { status: 200 });
+  }
+
+  if (url.hostname === "dczdjaqehqaashdkpnqh.supabase.co" && (
+    url.pathname.startsWith("/rest/v1/") || url.pathname.startsWith("/storage/v1/")
+  )) {
+    return Response.json({ ok: true }, { status: 200 });
   }
 
   if (url.hostname === "rtc.live.cloudflare.com") {

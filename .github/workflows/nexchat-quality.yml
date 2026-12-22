@@ -57,6 +57,8 @@ jobs:
         run: node --test web/theme-picker.test.cjs
       - name: Test password recovery flow
         run: node --test web/password-recovery.test.cjs
+      - name: Test admin brute-force protection
+        run: node --test web/admin-bruteforce.test.cjs
       - name: Test story audience and XSS security regressions
         run: node --test web/story-audience.test.cjs web/security-xss.test.cjs
       - name: Test atomic story audience publishing
@@ -71,8 +73,12 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-      - name: Check API syntax
-        run: node --check layero/nexchat-api/server.js
+      - name: Check API syntax and run proxy tests
+        run: |
+          set -euo pipefail
+          node --check layero/nexchat-api/server.js
+          cd layero/nexchat-api
+          npm test
   migrations:
     name: Validate migration files
     runs-on: ubuntu-latest

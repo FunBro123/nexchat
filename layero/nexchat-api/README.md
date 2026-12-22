@@ -10,6 +10,7 @@ This folder contains a Node.js proxy intended for deployment on Layero's permane
 - Forwards the app's public anon key and the signed-in user's bearer token.
 - Does not contain a service-role key and does not bypass Supabase RLS.
 - Streams request and response bodies so Storage uploads are not intentionally buffered in memory.
+- Applies in-process request throttles: auth by source IP, REST and Storage by source IP plus a one-way hash of the bearer token, and a high per-IP ceiling.
 
 ## Deploy
 
@@ -35,3 +36,15 @@ Layero's published Free plan includes a monthly runtime-minutes allowance and re
 - `/storage/v1/*`
 
 Supabase Realtime WebSockets are not proxied by this initial version. Search the full Android project for Realtime/WebSocket use before switching production traffic.
+
+
+## Request throttling
+
+The proxy applies a 60-second in-memory window by default:
+- Auth endpoints: 180 requests per source IP.
+- REST/PostgREST: 300 requests per bearer-session fingerprint.
+- Storage: 60 requests per bearer-session fingerprint.
+- Overall safety ceiling: 12,000 requests per source IP.
+- TURN credential endpoint: 30 requests per source IP.
+
+The proxy stores only a short SHA-256 fingerprint of the bearer token in memory, never the token itself. IP detection uses the socket peer address and deliberately does not trust caller-supplied forwarding headers. The counters reset when the service restarts or sleeps, so this is application-level abuse throttling, not a distributed DDoS defense. Supabase Auth and database policies remain the authoritative controls.

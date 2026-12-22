@@ -44,7 +44,7 @@ object SupabaseAuth {
         configError()?.let { return }
         var connection: HttpURLConnection? = null
         try {
-            connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout").openConnection() as HttpURLConnection).apply {
+            connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout?scope=local").openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 connectTimeout = 10000
                 readTimeout = 10000
@@ -55,6 +55,36 @@ object SupabaseAuth {
             connection.responseCode
         } catch (_: Exception) {
             // Local credentials are cleared regardless; server revocation is best-effort.
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+
+    fun signOutOtherSessions(accessToken: String): AuthCallResult {
+        configError()?.let { return AuthCallResult(false, it) }
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/auth/v1/logout?scope=others").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 10000
+                readTimeout = 15000
+                setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                setRequestProperty("Authorization", "Bearer $accessToken")
+                setRequestProperty("Accept", "application/json")
+            }
+            val status = connection.responseCode
+            if (status in 200..299) {
+                AuthCallResult(true, "Остальные сеансы завершены.")
+            } else {
+                val detail = (if (status >= 400) connection.errorStream else connection.inputStream)
+                    ?.bufferedReader()?.use { it.readText() }.orEmpty()
+                AuthCallResult(false, if (status == 401) "Сессия истекла. Войди снова."
+                    else if (status == 429) "Слишком много запросов. Попробуй позже."
+                    else "Не удалось завершить другие сеансы (код $status).")
+            }
+        } catch (_: Exception) {
+            AuthCallResult(false, "Не удалось связаться с сервером. Проверь интернет.")
         } finally {
             connection?.disconnect()
         }
