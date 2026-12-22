@@ -1007,27 +1007,39 @@ object SupabaseChat {
             val literal = clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("*", "\\*")
             val filter = URLEncoder.encode("ilike.*$literal*", "UTF-8")
             val id = URLEncoder.encode(chatId, "UTF-8")
-            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id&chat_id=eq.$id&body=$filter&order=created_at.desc,id.desc&limit=100"
-            val (code, raw) = request("GET", path, accessToken)
-            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
-            val array = JSONArray(raw)
-            val rows = (0 until array.length()).mapNotNull { index ->
-                val item = array.optJSONObject(index) ?: return@mapNotNull null
-                NexMessage(
-                    item.optString("id"), item.optString("chat_id"), item.optString("sender_id"),
-                    item.optString("body"), item.optString("created_at"), item.optString("message_type", "text"),
-                    item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
-                    item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
-                    item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
-                    item.optLong("attachment_size").takeIf { it > 0 },
-                    item.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
-                    item.optString("reply_to_message_id").takeIf { it.isNotBlank() && it != "null" },
-                    item.optString("forwarded_from_message_id").takeIf { it.isNotBlank() && it != "null" }
-                )
+            val select = "select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id"
+            val base = "/rest/v1/messages?$select&chat_id=eq.$id"
+            val bodyPath = "$base&body=$filter&order=created_at.desc,id.desc&limit=100"
+            val fileFilter = URLEncoder.encode("ilike.*$literal*", "UTF-8")
+            val filePath = "$base&attachment_name=$fileFilter&order=created_at.desc,id.desc&limit=100"
+            val (bodyCode, bodyRaw) = request("GET", bodyPath, accessToken)
+            if (bodyCode !in 200..299) return ChatApiResult(false, message = errorMessage(bodyCode, bodyRaw))
+            val (fileCode, fileRaw) = request("GET", filePath, accessToken)
+            if (fileCode !in 200..299) return ChatApiResult(false, message = errorMessage(fileCode, fileRaw))
+            val combined = linkedMapOf<String, NexMessage>()
+            fun appendRows(raw: String) {
+                val array = JSONArray(raw)
+                for (index in 0 until array.length()) {
+                    val item = array.optJSONObject(index) ?: continue
+                    val message = NexMessage(
+                        item.optString("id"), item.optString("chat_id"), item.optString("sender_id"),
+                        item.optString("body"), item.optString("created_at"), item.optString("message_type", "text"),
+                        item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
+                        item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
+                        item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
+                        item.optLong("attachment_size").takeIf { it > 0 },
+                        item.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
+                        item.optString("reply_to_message_id").takeIf { it.isNotBlank() && it != "null" },
+                        item.optString("forwarded_from_message_id").takeIf { it.isNotBlank() && it != "null" }
+                    )
+                    if (message.id.isNotBlank()) combined[message.id] = message
+                }
             }
-            ChatApiResult(true, rows.reversed())
+            appendRows(bodyRaw)
+            appendRows(fileRaw)
+            ChatApiResult(true, combined.values.sortedBy { it.createdAt }.takeLast(100))
         } catch (_: Exception) {
-            ChatApiResult(false, message = "Не удалось выполнить поиск сообщений.")
+            ChatApiResult(false, message = "Не удалось выполнить поиск сообщений и файлов.")
         }
     }
 
