@@ -57,6 +57,8 @@ jobs:
         run: node --test web/theme-picker.test.cjs
       - name: Test password recovery flow
         run: node --test web/password-recovery.test.cjs
+      - name: Test admin brute-force protection
+        run: node --test web/admin-bruteforce.test.cjs
       - name: Test story audience and XSS security regressions
         run: node --test web/story-audience.test.cjs web/security-xss.test.cjs
       - name: Test atomic story audience publishing
