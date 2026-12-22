@@ -1,7 +1,7 @@
 const { URL } = require("node:url");
 
 globalThis.fetch = async (input, init = {}) => {
-  const url = new URL(typeof input === "string" ? input : input.url);
+  const url = new URL(typeof input === "string" ? input : (input.url || input.toString()));
   const headers = new Headers(init.headers || {});
 
   if (url.hostname === "dczdjaqehqaashdkpnqh.supabase.co" && url.pathname === "/auth/v1/user") {
