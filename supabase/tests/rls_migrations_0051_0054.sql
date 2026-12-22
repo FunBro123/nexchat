@@ -50,6 +50,7 @@ GRANT USAGE ON SCHEMA public TO authenticated;
 \ir ../migrations/0052_chat_organization.sql
 \ir ../migrations/0053_polls.sql
 \ir ../migrations/0054_message_hidden_for_users.sql
+\ir ../migrations/0055_chat_notification_preferences.sql
 
 -- Seed two separate chats and three users.
 INSERT INTO auth.users(id) VALUES
@@ -81,13 +82,13 @@ END $$;
 INSERT INTO public.chat_pins(chat_id,message_id) VALUES ('10000000-0000-0000-0000-000000000001','a0000000-0000-0000-0000-000000000001');
 INSERT INTO public.saved_messages(message_id) VALUES ('b0000000-0000-0000-0000-000000000002');
 INSERT INTO public.chat_drafts(chat_id,body) VALUES ('10000000-0000-0000-0000-000000000001','draft A');
-INSERT INTO public.chat_preferences(chat_id,is_archived,folder_name) VALUES ('10000000-0000-0000-0000-000000000001',true,'Work');
+INSERT INTO public.chat_preferences(chat_id,is_archived,folder_name,notifications_enabled) VALUES ('10000000-0000-0000-0000-000000000001',true,'Work',false);
 INSERT INTO public.poll_votes(poll_message_id,option_index) VALUES ('d0000000-0000-0000-0000-000000000004',1);
 INSERT INTO public.message_hidden_for_users(user_id,message_id) VALUES (auth.uid(),'b0000000-0000-0000-0000-000000000002');
 DO $$ BEGIN
   IF (SELECT count(*) FROM public.saved_messages) <> 1 THEN RAISE EXCEPTION 'A cannot read own saved message'; END IF;
   IF (SELECT count(*) FROM public.chat_drafts) <> 1 THEN RAISE EXCEPTION 'A cannot read own draft'; END IF;
-  IF (SELECT count(*) FROM public.chat_preferences WHERE is_archived) <> 1 THEN RAISE EXCEPTION 'A archive preference missing'; END IF;
+  IF (SELECT count(*) FROM public.chat_preferences WHERE is_archived AND notifications_enabled=false) <> 1 THEN RAISE EXCEPTION 'A archive or notification preference missing'; END IF;
   IF (SELECT count(*) FROM public.poll_votes) <> 1 THEN RAISE EXCEPTION 'A poll vote missing'; END IF;
   IF (SELECT count(*) FROM public.message_hidden_for_users) <> 1 THEN RAISE EXCEPTION 'A hidden row missing'; END IF;
 END $$;
@@ -113,7 +114,8 @@ DO $$ BEGIN
   END IF;
   IF (SELECT count(*) FROM public.saved_messages) <> 0 THEN RAISE EXCEPTION 'B read A saved message'; END IF;
   IF (SELECT count(*) FROM public.chat_drafts) <> 0 THEN RAISE EXCEPTION 'B read A draft'; END IF;
-  IF (SELECT count(*) FROM public.chat_preferences WHERE is_archived) <> 0 THEN RAISE EXCEPTION 'B read A archive'; END IF;
+  IF (SELECT count(*) FROM public.chat_preferences WHERE is_archived OR notifications_enabled=false) <> 0 THEN RAISE EXCEPTION 'B read A archive or notification preference'; END IF;
+  UPDATE public.chat_preferences SET notifications_enabled=true WHERE chat_id='10000000-0000-0000-0000-000000000001';
   IF (SELECT count(*) FROM public.message_hidden_for_users) <> 0 THEN RAISE EXCEPTION 'B read A hide record'; END IF;
   IF (SELECT count(*) FROM public.chat_pins) <> 1 THEN RAISE EXCEPTION 'chat pin should be visible to chat members'; END IF;
   IF (SELECT count(*) FROM public.poll_votes) <> 1 THEN RAISE EXCEPTION 'poll vote should be visible to chat members'; END IF;
@@ -139,4 +141,4 @@ DO $$ BEGIN
 END $$;
 
 RESET ROLE;
-SELECT 'PASS: migrations 0051-0054 applied and RLS/ownership regression checks passed' AS result;
+SELECT 'PASS: migrations 0051-0055 applied and RLS/ownership regression checks passed' AS result;
