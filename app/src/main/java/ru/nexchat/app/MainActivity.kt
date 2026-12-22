@@ -1275,6 +1275,7 @@ private fun NexChatApp() {
                                                 // пока предыдущая отправка выполнялась.
                                                 if (draft.trim() == text) draft = ""
                                                 replyingToMessage = null
+                                                withContext(Dispatchers.IO) { SupabaseChat.deleteChatDraft(active.accessToken, chat.id, userId) }
                                                 notice = ""
                                                 // Сразу показываем подтверждённое сервером сообщение — не ждём следующего опроса.
                                                 result.value?.let { sentMessage ->
@@ -2406,6 +2407,15 @@ private fun ChatScreen(
     LaunchedEffect(chat.id, accessToken, currentUserId, draft) {
         if (draft.isNotBlank()) withContext(Dispatchers.IO) { SupabaseChat.publishTyping(accessToken, chat.id, currentUserId) }
         else withContext(Dispatchers.IO) { SupabaseChat.clearTyping(accessToken, chat.id, currentUserId) }
+    }
+    LaunchedEffect(chat.id, accessToken, currentUserId) {
+        onReplyMessage(null)
+        val saved = withContext(Dispatchers.IO) { SupabaseChat.loadChatDraft(accessToken, chat.id, currentUserId) }
+        if (saved.success) onDraft(saved.value.orEmpty())
+    }
+    LaunchedEffect(chat.id, accessToken, currentUserId, draft) {
+        delay(700L)
+        withContext(Dispatchers.IO) { SupabaseChat.saveChatDraft(accessToken, chat.id, currentUserId, draft) }
     }
     LaunchedEffect(chat.id, accessToken, currentUserId) {
         while (true) {
