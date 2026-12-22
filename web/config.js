@@ -1,1 +1,1 @@
-window.NEXCHAT_SUPABASE_CONFIG = {"supabaseUrl":"https://dczdjaqehqaashdkpnqh.supabase.co","supabaseKey":"sb_publishable_VZhwBybxaGp2t2Jl3_VkwA_8Np3eIX4"};
+window.NEXCHAT_SUPABASE_CONFIG = {"supabaseUrl":"https://nexchat-main.layero.app","supabaseKey":"sb_publishable_VZhwBybxaGp2t2Jl3_VkwA_8Np3eIX4"};
