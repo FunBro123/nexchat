@@ -2392,6 +2392,12 @@ private fun ChatScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var messageSearchActive by remember(chat.id) { mutableStateOf(false) }
+    var messageSearchQuery by remember(chat.id) { mutableStateOf("") }
+    var messageSearchResults by remember(chat.id) { mutableStateOf(emptyList<NexMessage>()) }
+    var messageSearchStatus by remember(chat.id) { mutableStateOf("") }
+    var messageSearchBusy by remember(chat.id) { mutableStateOf(false) }
+    val displayedMessages = if (messageSearchActive) messageSearchResults else messages
     var groupRoster by remember(chat.id) { mutableStateOf(emptyList<NexGroupMember>()) }
     var typingCount by remember(chat.id) { mutableIntStateOf(0) }
     var reactionCounts by remember(chat.id) { mutableStateOf<Map<String, Map<String, Int>>>(emptyMap()) }
@@ -2648,6 +2654,14 @@ private fun ChatScreen(
                     fontSize = 10.sp
                 )
             }
+            IconButton(onClick = {
+                messageSearchActive = !messageSearchActive
+                messageSearchQuery = ""
+                messageSearchResults = emptyList()
+                messageSearchStatus = ""
+            }, enabled = !recording) {
+                Icon(Icons.Default.Search, if (messageSearchActive) "Закрыть поиск" else "Поиск по сообщениям", tint = Cyan)
+            }
             // Audio/video calling is available in both direct and group chats.
             IconButton(onClick = { requestCall(false) }, enabled = !recording) {
                 Icon(Icons.Default.Call, if (chat.isGroup) "Групповой аудиозвонок" else "Аудиозвонок", tint = Cyan)
@@ -2658,6 +2672,53 @@ private fun ChatScreen(
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
+        if (messageSearchActive) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = messageSearchQuery,
+                    onValueChange = { messageSearchQuery = it.take(120) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("Поиск по сообщениям") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedBorderColor = Cyan, unfocusedBorderColor = Muted,
+                        focusedLabelColor = Cyan, unfocusedLabelColor = Muted,
+                        cursorColor = Cyan
+                    )
+                )
+                Spacer(Modifier.width(8.dp))
+                IconButton(
+                    enabled = !messageSearchBusy && messageSearchQuery.trim().length >= 2,
+                    onClick = {
+                        scope.launch {
+                            messageSearchBusy = true
+                            messageSearchStatus = "Ищем…"
+                            val result = withContext(Dispatchers.IO) {
+                                SupabaseChat.searchMessages(accessToken, chat.id, messageSearchQuery)
+                            }
+                            if (result.success) {
+                                messageSearchResults = result.value.orEmpty()
+                                messageSearchStatus = "Найдено: ${messageSearchResults.size}"
+                            } else {
+                                messageSearchStatus = result.message
+                            }
+                            messageSearchBusy = false
+                        }
+                    }
+                ) {
+                    if (messageSearchBusy) CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
+                    else Icon(Icons.Default.Search, "Найти", tint = Cyan)
+                }
+            }
+            if (messageSearchStatus.isNotBlank()) {
+                Text(messageSearchStatus, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+            }
+        }
         if (chat.isGroup && groupRoster.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
                 Text("Участники · ${groupRoster.size}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -2703,7 +2764,10 @@ private fun ChatScreen(
                     )
                 }
             }
-            items(messages, key = { it.id }) { message ->
+            if (messageSearchActive && messageSearchResults.isEmpty() && messageSearchStatus.startsWith("Найдено: 0")) {
+                item { Text("Ничего не найдено.", color = Muted, modifier = Modifier.fillMaxWidth().padding(24.dp)) }
+            }
+            items(displayedMessages, key = { it.id }) { message ->
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = if (message.senderId == currentUserId) Alignment.End else Alignment.Start
