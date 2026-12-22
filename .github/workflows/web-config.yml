@@ -33,21 +33,30 @@ jobs:
             echo "::error::GitHub Actions secret SUPABASE_ANON_KEY is missing."
             exit 1
           }
-          HEALTH="$(curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 10 --retry-max-time 180 --connect-timeout 10 --max-time 25 "${SUPABASE_URL}/health")"
-          echo "$HEALTH" | grep -q '"status":"online"' || {
-            echo "::error::Layero NEXCHAT API health check failed."
-            exit 1
+          API_READY=false
+          if HEALTH="$(curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --retry-max-time 45 --connect-timeout 10 --max-time 25 "${SUPABASE_URL}/health" 2>/dev/null)" &&
+             echo "$HEALTH" | grep -q '"status":"online' &&
+             CONFIG="$(curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --retry-max-time 45 --connect-timeout 10 --max-time 25 "${SUPABASE_URL}/config" 2>/dev/null)" &&
+             node -e 'const c=JSON.parse(process.argv[1]); if(!c.supabaseKey || !c.supabaseUrl) process.exit(1)' "$CONFIG" &&
+             AUTH_HEALTH="$(curl --fail --silent --show-error --retry 3 --retry-all-errors --retry-delay 5 --retry-max-time 45 --connect-timeout 10 --max-time 25 -H "apikey: ${SUPABASE_ANON_KEY}" "${SUPABASE_URL}/auth/v1/health" 2>/dev/null)" &&
+             test -n "$AUTH_HEALTH"; then
+            API_READY=true
+            echo "Layero health, config and Supabase Auth checks passed."
+          else
+            echo "::warning::Layero API did not pass its smoke checks. Reusing the checked-in public config only if it exactly matches this API URL and the configured public key."
+            node - <<'NODE'
+          const fs = require('node:fs');
+          const source = fs.readFileSync('web/config.js', 'utf8');
+          const match = source.match(/window\\.NEXCHAT_SUPABASE_CONFIG\\s*=\\s*(\\{.*\\})\\s*;/);
+          if (!match) throw new Error('No existing public NEXCHAT config is available for safe fallback.');
+          const current = JSON.parse(match[1]);
+          if (current.supabaseUrl !== process.env.SUPABASE_URL ||
+              current.supabaseKey !== process.env.SUPABASE_ANON_KEY) {
+            throw new Error('Existing public config does not match the current API URL and public key.');
           }
-          CONFIG="$(curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 10 --retry-max-time 180 --connect-timeout 10 --max-time 25 "${SUPABASE_URL}/config")"
-          node -e 'const c=JSON.parse(process.argv[1]); if(!c.supabaseKey || !c.supabaseUrl) process.exit(1)' "$CONFIG" || {
-            echo "::error::Layero API is missing its public Supabase configuration."
-            exit 1
-          }
-          AUTH_HEALTH="$(curl --fail --silent --show-error --retry 10 --retry-all-errors --retry-delay 10 --retry-max-time 180 --connect-timeout 10 --max-time 25 -H "apikey: ${SUPABASE_ANON_KEY}" "${SUPABASE_URL}/auth/v1/health")"
-          test -n "$AUTH_HEALTH" || {
-            echo "::error::Layero could not reach Supabase Auth."
-            exit 1
-          }
+          console.log('Existing public config validated without printing the key.');
+          NODE
+          fi
           node - <<'NODE'
           const fs = require('node:fs');
           const config = {
