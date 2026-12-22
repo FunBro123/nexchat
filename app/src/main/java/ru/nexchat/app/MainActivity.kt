@@ -704,7 +704,7 @@ private fun NexChatApp() {
                         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
                             notice = "Сначала введи адрес электронной почты."
                         } else {
-                            val recoveryUrl = "https://nexchat-web-162f.onrender.com/?mode=request-reset&email=" + Uri.encode(cleanEmail)
+                            val recoveryUrl = "https://nexchat-web-162f.onrender.com/?mode=request-reset"
                             runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(recoveryUrl)))
                             }.onFailure {
