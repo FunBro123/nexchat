@@ -389,6 +389,23 @@ function openResetRequest(){
  setAuthPanel('request');
  ensureRecoveryCaptcha().catch(err=>{$('auth-error').textContent=err.message||'Не удалось загрузить проверку безопасности.'});
 }
+async function checkPasswordLeak(password){
+ try{
+  const digestBuffer=await crypto.subtle.digest('SHA-1',new TextEncoder().encode(password));
+  const digest=Array.from(new Uint8Array(digestBuffer),byte=>byte.toString(16).padStart(2,'0')).join('').toUpperCase();
+  const response=await fetch('https://api.pwnedpasswords.com/range/'+digest.slice(0,5),{
+   headers:{'Add-Padding':'true'},
+   cache:'no-store'
+  });
+  if(!response.ok)return null;
+  const suffix=digest.slice(5);
+  const rows=(await response.text()).split(/\\r?\\n/);
+  return rows.some(row=>{
+   const [candidate,count]=row.trim().split(':');
+   return candidate?.toUpperCase()===suffix&&Number(count)>0;
+  });
+ }catch(_){return null}
+}
 function openApp(){ $('landing').classList.add('hidden');$('auth').classList.add('hidden');$('app').classList.remove('hidden');$('my-name').textContent=profile?.display_name||user.email;$('my-handle').textContent=profile?.username?'@'+profile.username:user.email;loadChats();if(poll)clearInterval(poll);poll=setInterval(()=>{loadChats();if(activeChat){loadMessages(false);refreshTyping();if(activeChat.is_group)loadGroupMembers()}checkIncomingCalls()},5000);if(presenceTimer)clearInterval(presenceTimer);heartbeat();presenceTimer=setInterval(heartbeat,30000)}
 async function authReady(){try{await createClient();client.auth.onAuthStateChange((event,nextSession)=>{if(event==='PASSWORD_RECOVERY'){session=nextSession;setAuthPanel('new-password');$('landing').classList.add('hidden');$('auth').classList.remove('hidden');$('auth').classList.add('auth-visible');}});const params=new URLSearchParams(location.search);const requestMode=params.get('mode')==='request-reset';const recoveryMode=params.get('mode')==='reset-password';const registerFromAndroid=params.get('mode')==='register';const {data:{session:s},error}=await client.auth.getSession();if(error)throw error;if(requestMode){$('landing').classList.add('hidden');$('auth').classList.remove('hidden');$('auth').classList.add('auth-visible');setAuthPanel('request');ensureRecoveryCaptcha().catch(e=>{$('auth-error').textContent=e.message||'Не удалось загрузить проверку безопасности.'});}else if(registerFromAndroid){$('landing').classList.add('hidden');$('auth').classList.remove('hidden');$('auth').classList.add('auth-visible');registerMode=true;setAuthPanel('register');ensureSignupCaptcha().catch(e=>{$('auth-error').textContent=e.message||'Не удалось загрузить проверку безопасности.'});}else if(recoveryMode){$('landing').classList.add('hidden');$('auth').classList.remove('hidden');$('auth').classList.add('auth-visible');setAuthPanel('new-password');if(!s)$('auth-error').textContent='Ссылка восстановления недействительна или устарела. Запроси новую.';else{session=s;user=s.user;$('auth-error').textContent='Ссылка подтверждена. Введи новый пароль.'}}else if(s){session=s;user=s.user;await loadProfile();openApp()}else{$('landing').classList.remove('hidden');$('auth').classList.remove('auth-visible')}}catch(e){$('auth-error').textContent='Не удалось подключиться к NEXCHAT: '+(e.message||'ошибка сети')}}
 $('auth-forgot').onclick=openResetRequest;
@@ -410,7 +427,7 @@ $('auth-reset-request-form').onsubmit=async e=>{
  }catch(err){$('auth-error').textContent=err.message||'Не удалось отправить письмо. Попробуй позже.'}
  finally{resetRecoveryCaptcha();button.textContent='Отправить ссылку'}
 };
-$('auth-new-password-form').onsubmit=async e=>{e.preventDefault();const password=$('new-password').value,confirm=$('new-password-confirm').value;if(password.length<8){$('auth-error').textContent='Новый пароль должен содержать минимум 8 символов.';return}if(password!==confirm){$('auth-error').textContent='Пароли не совпадают.';return}const button=$('auth-new-password-submit');button.disabled=true;button.textContent='Сохраняем…';$('auth-error').textContent='';try{const {error}=await client.auth.updateUser({password});if(error)throw error;await client.auth.signOut({scope:'global'});session=null;user=null;profile=null;history.replaceState({},document.title,location.pathname);$('new-password').value='';$('new-password-confirm').value='';setAuthPanel('login');$('auth-error').textContent='Пароль успешно изменён. Теперь войди с новым паролем.'}catch(err){$('auth-error').textContent=err.message||'Не удалось изменить пароль. Запроси новую ссылку.'}finally{button.disabled=false;button.textContent='Сохранить новый пароль'}};
+$('auth-new-password-form').onsubmit=async e=>{e.preventDefault();const password=$('new-password').value,confirm=$('new-password-confirm').value;if(password.length<8){$('auth-error').textContent='Новый пароль должен содержать минимум 8 символов.';return}if(password!==confirm){$('auth-error').textContent='Пароли не совпадают.';return}const button=$('auth-new-password-submit');button.disabled=true;button.textContent='Сохраняем…';$('auth-error').textContent='';try{const leaked=await checkPasswordLeak(password);if(leaked===true)throw Error('Этот пароль найден в известных утечках. Придумай другой.');if(leaked===null)$('auth-error').textContent='Не удалось проверить пароль по базе утечек; используй уникальный пароль, который нигде больше не применялся.';const {error}=await client.auth.updateUser({password});if(error)throw error;await client.auth.signOut({scope:'global'});session=null;user=null;profile=null;history.replaceState({},document.title,location.pathname);$('new-password').value='';$('new-password-confirm').value='';setAuthPanel('login');$('auth-error').textContent='Пароль успешно изменён. Теперь войди с новым паролем.'}catch(err){$('auth-error').textContent=err.message||'Не удалось изменить пароль. Запроси новую ссылку.'}finally{button.disabled=false;button.textContent='Сохранить новый пароль'}};
 $('auth-form').onsubmit=async e=>{
  e.preventDefault();if(!client)await createClient();
  const email=$('email').value.trim(),password=$('password').value;
@@ -418,6 +435,7 @@ $('auth-form').onsubmit=async e=>{
  if(isRegister&&!token){$('auth-error').textContent='Пройди проверку безопасности, чтобы создать аккаунт.';return}
  $('auth-submit').disabled=true;$('auth-submit').textContent='Подключение…';$('auth-error').textContent='';
  try{
+  if(isRegister){const leaked=await checkPasswordLeak(password);if(leaked===true)throw Error('Этот пароль найден в известных утечках. Придумай другой.');if(leaked===null)$('auth-error').textContent='Не удалось проверить пароль по базе утечек; используй уникальный пароль.';}
   const result=isRegister
    ?await client.auth.signUp({email,password,options:{captchaToken:token}})
    :await client.auth.signInWithPassword({email,password});
