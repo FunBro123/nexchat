@@ -6,6 +6,7 @@ on:
     paths:
       - "docs/**"
       - "web/**"
+      - "app/**"
       - "layero/nexchat-api/**"
       - "supabase/migrations/**"
       - ".github/workflows/nexchat-quality.yml"
