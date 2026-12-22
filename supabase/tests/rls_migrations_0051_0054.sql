@@ -83,7 +83,7 @@ INSERT INTO public.saved_messages(message_id) VALUES ('b0000000-0000-0000-0000-0
 INSERT INTO public.chat_drafts(chat_id,body) VALUES ('10000000-0000-0000-0000-000000000001','draft A');
 INSERT INTO public.chat_preferences(chat_id,is_archived,folder_name) VALUES ('10000000-0000-0000-0000-000000000001',true,'Work');
 INSERT INTO public.poll_votes(poll_message_id,option_index) VALUES ('d0000000-0000-0000-0000-000000000004',1);
-INSERT INTO public.message_hidden_for_users(message_id) VALUES ('b0000000-0000-0000-0000-000000000002');
+INSERT INTO public.message_hidden_for_users(user_id,message_id) VALUES (auth.uid(),'b0000000-0000-0000-0000-000000000002');
 DO $$ BEGIN
   IF (SELECT count(*) FROM public.saved_messages) <> 1 THEN RAISE EXCEPTION 'A cannot read own saved message'; END IF;
   IF (SELECT count(*) FROM public.chat_drafts) <> 1 THEN RAISE EXCEPTION 'A cannot read own draft'; END IF;
