@@ -13,6 +13,8 @@ const TURN_PROVIDER = (process.env.NEXCHAT_TURN_PROVIDER || "rest").trim().toLow
 const TURN_STATIC_USERNAME = process.env.NEXCHAT_TURN_USERNAME || "";
 const TURN_STATIC_PASSWORD = process.env.NEXCHAT_TURN_PASSWORD || "";
 const TURN_CREDENTIAL_TTL = Math.min(Math.max(Number(process.env.NEXCHAT_TURN_CREDENTIAL_TTL || 600), 120), 3600);
+const CLOUDFLARE_TURN_KEY_ID = process.env.CLOUDFLARE_TURN_KEY_ID || "";
+const CLOUDFLARE_TURN_KEY_SECRET = process.env.CLOUDFLARE_TURN_KEY_SECRET || "";
 const turnRate = new Map();
 
 function getClientIp(req) {
@@ -34,19 +36,11 @@ function allowTurnRequest(ip) {
 }
 
 async function issueTurnCredentials(req, res) {
-  const staticProvider = TURN_PROVIDER === "static" || TURN_PROVIDER === "expressturn";
-  const restProvider = TURN_PROVIDER === "rest" || TURN_PROVIDER === "coturn";
-  if (!staticProvider && !restProvider) {
-    return sendJson(res, 503, { error: "Unsupported TURN provider configuration" });
-  }
-  if (TURN_URLS.length === 0 || (staticProvider && (!TURN_STATIC_USERNAME || !TURN_STATIC_PASSWORD)) || (restProvider && !TURN_REST_SECRET)) {
-    return sendJson(res, 503, { error: "TURN is not configured" });
-  }
   if (!allowTurnRequest(getClientIp(req))) {
     return sendJson(res, 429, { error: "Too many TURN credential requests" });
   }
   const authorization = req.headers.authorization || "";
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
+  const match = authorization.match(/^Bearer\\s+(.+)$/i);
   if (!match) return sendJson(res, 401, { error: "Authentication required" });
 
   try {
@@ -59,11 +53,47 @@ async function issueTurnCredentials(req, res) {
       return sendJson(res, 401, { error: "Invalid user session" });
     }
 
+    // Cloudflare Realtime TURN is optional and takes priority when its server-side key is configured.
+    if (CLOUDFLARE_TURN_KEY_ID && CLOUDFLARE_TURN_KEY_SECRET) {
+      const response = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(CLOUDFLARE_TURN_KEY_ID)}/credentials/generate-ice-servers`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${CLOUDFLARE_TURN_KEY_SECRET}`,
+            "content-type": "application/json"
+          },
+          body: JSON.stringify({
+            ttl: TURN_CREDENTIAL_TTL,
+            customIdentifier: `nexchat:${authUser.id}`
+          })
+        }
+      );
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        console.error("Cloudflare TURN credential request failed:", response.status, detail.slice(0, 300));
+        return sendJson(res, 502, { error: "Cloudflare TURN credentials are temporarily unavailable" });
+      }
+      const data = await response.json();
+      if (!Array.isArray(data.iceServers) || data.iceServers.length === 0) {
+        return sendJson(res, 502, { error: "Cloudflare returned an invalid ICE server configuration" });
+      }
+      return sendJson(res, 200, { iceServers: data.iceServers, expiresIn: TURN_CREDENTIAL_TTL, provider: "cloudflare" });
+    }
+
+    // Preserve the existing static and coturn providers as fallbacks.
+    const staticProvider = TURN_PROVIDER === "static" || TURN_PROVIDER === "expressturn";
+    const restProvider = TURN_PROVIDER === "rest" || TURN_PROVIDER === "coturn";
+    if (!staticProvider && !restProvider) {
+      return sendJson(res, 503, { error: "Unsupported TURN provider configuration" });
+    }
+    if (TURN_URLS.length === 0 || (staticProvider && (!TURN_STATIC_USERNAME || !TURN_STATIC_PASSWORD)) || (restProvider && !TURN_REST_SECRET)) {
+      return sendJson(res, 503, { error: "TURN is not configured" });
+    }
+
     let turnServers;
     let expiresAt;
     if (staticProvider) {
-      // Static provider credentials are returned only to authenticated users.
-      // Keep them in server environment variables; never bundle them into the app.
       turnServers = TURN_URLS.map(url => ({
         urls: url,
         username: TURN_STATIC_USERNAME,
@@ -85,8 +115,9 @@ async function issueTurnCredentials(req, res) {
       expiresAt,
       provider: TURN_PROVIDER
     });
-  } catch {
-    return sendJson(res, 502, { error: "Could not verify session" });
+  } catch (error) {
+    console.error("TURN credential generation failed:", error?.message || error);
+    return sendJson(res, 502, { error: "Could not generate TURN credentials" });
   }
 }
 const CORS_HEADERS = "authorization, apikey, content-type, prefer, x-upsert, range, x-client-info, x-supabase-api-version, accept-profile, content-profile, content-range, cache-control, x-nexchat-client";
