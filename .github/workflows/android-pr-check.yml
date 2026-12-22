@@ -2,7 +2,7 @@ name: NEXCHAT Android PR build
 
 on:
   pull_request:
-    branches: [ "main", "feature/telegram-parity-message-actions" ]
+    branches: [ "main", "feature/telegram-parity-message-actions", "feature/nexchat-message-search" ]
     paths:
       - "app/**"
       - "gradle.properties"
