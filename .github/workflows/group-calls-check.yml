@@ -1,0 +1,27 @@
+name: NEXCHAT group calls check
+
+on:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - "web/group-calls.js"
+      - "docs/group-calls.js"
+      - ".github/workflows/group-calls-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Validate group-call scripts
+        run: |
+          node --check web/group-calls.js
+          node --check docs/group-calls.js
