@@ -63,6 +63,8 @@ jobs:
         run: node --test web/story-audience.test.cjs web/security-xss.test.cjs
       - name: Test atomic story audience publishing
         run: node --test web/story-audience.test.cjs
+      - name: Test message actions and drafts
+        run: node --test web/message-actions-migration.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
