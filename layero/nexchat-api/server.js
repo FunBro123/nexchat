@@ -67,7 +67,7 @@ function allowProxyRequest(req, pathname) {
 
   const category = pathname.startsWith("/storage/v1/") ? "storage" : "rest";
   const limit = category === "storage" ? STORAGE_SESSION_LIMIT : REST_SESSION_LIMIT;
-  const bearer = (req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const bearer = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/i)?.[1];
   const fingerprint = bearer
     ? crypto.createHash("sha256").update(bearer).digest("hex").slice(0, 24)
     : "anonymous";
