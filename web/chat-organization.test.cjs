@@ -22,7 +22,7 @@ test("Android loads and saves archive and folder preferences", () => {
 });
 test("Web archive and folders are synced to the current user", () => {
   assert.equal(docs, web);
-  assert.match(web, /from\('chat_preferences'\)\.select\('chat_id,is_archived,folder_name'\)/);
+  assert.match(web, /from\('chat_preferences'\)\.select\('chat_id,is_archived,folder_name(?:,notifications_enabled)?'\)/);
   assert.match(web, /function saveChatOrganization\(/);
   assert.match(web, /id="chat-view-filter"/);
   assert.match(web, /data-chat-action="archive"/);
