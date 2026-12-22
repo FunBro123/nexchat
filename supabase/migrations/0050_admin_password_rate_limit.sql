@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS private.admin_auth_attempts (
 ALTER TABLE private.admin_auth_attempts ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE private.admin_auth_attempts FROM PUBLIC, anon, authenticated;
 
-CREATE OR REPLACE FUNCTION private.require_admin_password(p_password text)
+CREATE OR REPLACE FUNCTION private.verify_admin_password_throttled(p_password text)
 RETURNS boolean
 LANGUAGE plpgsql
 VOLATILE
@@ -115,7 +115,7 @@ BEGIN
       RAISE EXCEPTION 'Only the owner can initialize the administrator password' USING ERRCODE = '42501';
     END IF;
   ELSE
-    IF NOT private.require_admin_password(p_current_password) THEN
+    IF NOT private.verify_admin_password_throttled(p_current_password) THEN
       RETURN;
     END IF;
   END IF;
@@ -152,7 +152,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  IF NOT private.require_admin_password(p_password) THEN
+  IF NOT private.verify_admin_password_throttled(p_password) THEN
     RETURN;
   END IF;
 
@@ -181,7 +181,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  IF NOT private.require_admin_password(p_password) THEN
+  IF NOT private.verify_admin_password_throttled(p_password) THEN
     RETURN;
   END IF;
 
@@ -235,7 +235,7 @@ SECURITY DEFINER
 SET search_path = ''
 AS $function$
 BEGIN
-  IF NOT private.require_admin_password(p_password) THEN
+  IF NOT private.verify_admin_password_throttled(p_password) THEN
     RETURN;
   END IF;
 
@@ -252,14 +252,14 @@ CREATE OR REPLACE FUNCTION public.admin_authenticate(p_password text)
 RETURNS boolean
 LANGUAGE sql
 VOLATILE
-SECURITY INVOKER
+SECURITY DEFINER
 SET search_path = ''
 AS $function$
-  SELECT private.require_admin_password(p_password);
+  SELECT private.verify_admin_password_throttled(p_password);
 $function$;
 
-REVOKE ALL ON FUNCTION private.require_admin_password(text) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION private.require_admin_password(text) TO authenticated;
+REVOKE ALL ON FUNCTION private.verify_admin_password_throttled(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION private.require_admin_password(text) FROM PUBLIC, anon, authenticated;
 REVOKE ALL ON FUNCTION public.admin_authenticate(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.admin_authenticate(text) TO authenticated;
 
