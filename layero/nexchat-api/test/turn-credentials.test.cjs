@@ -6,9 +6,9 @@ const { once } = require("node:events");
 const { setTimeout: delay } = require("node:timers/promises");
 const test = require("node:test");
 
-const apiDir = __dirname;
+const apiDir = path.resolve(__dirname, "..");
 const serverPath = path.join(apiDir, "server.js");
-const mockPath = path.join(apiDir, "test", "mock-fetch.cjs");
+const mockPath = path.join(apiDir, "test-mocks", "mock-fetch.cjs");
 
 async function getFreePort() {
   const server = net.createServer();
