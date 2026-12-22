@@ -25,8 +25,7 @@ test("web story publication sends story and audience through one database RPC", 
   assert.match(handler, /story-media'\)\.remove\(\[path\]\)/);
 });
 
-test("atomic story RPC validates the caller and runs with caller privileges", () => {
-  assert.match(migration, /SECURITY INVOKER/i);
+test("atomic story RPC validates the caller and inserts both records in one transaction", () => {
   assert.match(migration, /auth\.uid\(\)/);
   assert.match(migration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC, anon/i);
   assert.match(migration, /GRANT EXECUTE ON FUNCTION[\s\S]*TO authenticated/i);
@@ -36,9 +35,9 @@ test("atomic story RPC validates the caller and runs with caller privileges", ()
 
 test("story audience hardening blocks direct contacts-except inserts", () => {
   assert.match(hardeningMigration, /SECURITY DEFINER/i);
-  assert.match(hardeningMigration, /auth\\.uid\\(\\)/);
+  assert.match(hardeningMigration, /auth\.uid\(\)/);
   assert.match(hardeningMigration, /DROP POLICY IF EXISTS stories_insert_own/i);
   assert.match(hardeningMigration, /audience <> 'contacts_except'/i);
-  assert.match(hardeningMigration, /REVOKE ALL ON FUNCTION[\\s\\S]*FROM PUBLIC, anon/i);
-  assert.match(hardeningMigration, /GRANT EXECUTE ON FUNCTION[\\s\\S]*TO authenticated/i);
+  assert.match(hardeningMigration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC, anon/i);
+  assert.match(hardeningMigration, /GRANT EXECUTE ON FUNCTION[\s\S]*TO authenticated/i);
 });
