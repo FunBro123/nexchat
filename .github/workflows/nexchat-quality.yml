@@ -65,6 +65,16 @@ jobs:
         run: node --test web/story-audience.test.cjs
       - name: Test message actions and drafts
         run: node --test web/message-actions-migration.test.cjs
+      - name: Test cross-platform message search
+        run: node --test web/message-search.test.cjs
+      - name: Test chat archive and folders
+        run: node --test web/chat-organization.test.cjs
+      - name: Test cross-platform media forwarding
+        run: node --test web/media-forward.test.cjs
+      - name: Test polls and voting
+        run: node --test web/polls.test.cjs
+      - name: Test per-user bulk message hiding
+        run: node --test web/message-selection.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest

@@ -1,5 +1,7 @@
 package ru.nexchat.app
 
+// Chat history search is available on Android and uses the authenticated Supabase session.
+
 import android.os.Bundle
 import android.net.Uri
 import android.content.Intent
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -766,6 +769,18 @@ private fun NexChatApp() {
                     onCalls = { page = "calls" },
                     onCommunities = { page = "communities" },
                     onStories = { page = "stories" },
+                    onSetChatOrganization = { chat, archived, folder ->
+                        val active = session
+                        if (active != null) scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                SupabaseChat.saveChatOrganization(active.accessToken, userId, chat.id, archived, folder)
+                            }
+                            if (saved.success) {
+                                val refreshed = withContext(Dispatchers.IO) { SupabaseChat.listChats(active.accessToken, userId) }
+                                if (refreshed.success) chats = visibleChats(refreshed.value.orEmpty())
+                            } else notice = saved.message
+                        }
+                    },
                     onProfile = {
                         page = "profile"
                         profileNotice = ""
@@ -1835,8 +1850,23 @@ private fun LoginScreen(
 private fun HomeScreen(
     chats: List<NexChat>, onNewChat: () -> Unit, onNewGroup: () -> Unit,
     onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit, onCalls: () -> Unit,
-    onCommunities: () -> Unit, onStories: () -> Unit
+    onCommunities: () -> Unit, onStories: () -> Unit,
+    onSetChatOrganization: (NexChat, Boolean, String?) -> Unit
 ) {
+    var selectedFilter by remember { mutableStateOf("all") }
+    var folderDialogChat by remember { mutableStateOf<NexChat?>(null) }
+    var folderDraft by remember { mutableStateOf("") }
+    val folderNames = chats.mapNotNull { it.folderName }.distinct().sorted()
+    val shownChats = chats.filter { chat ->
+        when {
+            selectedFilter == "all" -> !chat.isArchived
+            selectedFilter == "archive" -> chat.isArchived
+            selectedFilter == "personal" -> !chat.isArchived && !chat.isGroup
+            selectedFilter == "groups" -> !chat.isArchived && chat.isGroup
+            selectedFilter.startsWith("folder:") -> !chat.isArchived && chat.folderName == selectedFilter.removePrefix("folder:")
+            else -> !chat.isArchived
+        }
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).liquidGlass(RoundedCornerShape(22.dp)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1852,6 +1882,14 @@ private fun HomeScreen(
         TextButton(onClick = onNewGroup, modifier = Modifier.padding(start = 14.dp)) { Text("＋ Создать группу", color = Cyan) }
         TextButton(onClick = onCommunities, modifier = Modifier.padding(start = 14.dp)) { Text("◈ Сообщества и каналы", color = Cyan) }
         TextButton(onClick = onStories, modifier = Modifier.padding(start = 14.dp)) { Text("◉ Истории", color = Cyan) }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("all" to "Все", "personal" to "Личные", "groups" to "Группы", "archive" to "Архив").forEach { (key, label) ->
+                FilterChip(selected = selectedFilter == key, onClick = { selectedFilter = key }, label = { Text(label) })
+            }
+            folderNames.forEach { folder ->
+                FilterChip(selected = selectedFilter == "folder:$folder", onClick = { selectedFilter = "folder:$folder" }, label = { Text(folder) })
+            }
+        }
         if (chats.isEmpty()) {
             Column(Modifier.fillMaxWidth().weight(1f).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Default.ChatBubble, null, tint = Accent, modifier = Modifier.size(48.dp))
@@ -1862,7 +1900,7 @@ private fun HomeScreen(
             }
         } else {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-                items(chats, key = { it.id }) { chat ->
+                items(shownChats, key = { it.id }) { chat ->
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).liquidGlass(RoundedCornerShape(18.dp)).clickable { onOpenChat(chat) }.padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1874,12 +1912,34 @@ private fun HomeScreen(
                                 val timeLabel = chatTimeLabel(chat.updatedAt)
                                 if (timeLabel.isNotBlank()) Text(timeLabel, color = Muted, fontSize = 10.sp)
                             }
-                            Text(if (chat.isGroup) "Групповой чат" else if (chat.isOnline) "● В сети" else "○ Не в сети", color = if (chat.isOnline && !chat.isGroup) Green else Muted, fontSize = 12.sp)
+                            Text(listOf(if (chat.isGroup) "Групповой чат" else if (chat.isOnline) "● В сети" else "○ Не в сети", chat.folderName).filterNotNull().joinToString(" · "), color = if (chat.isOnline && !chat.isGroup) Green else Muted, fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { onSetChatOrganization(chat, !chat.isArchived, chat.folderName) }) {
+                                    Text(if (chat.isArchived) "Вернуть" else "В архив", color = Cyan, fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { folderDialogChat = chat; folderDraft = chat.folderName.orEmpty() }) {
+                                    Text("Папка", color = Cyan, fontSize = 11.sp)
+                                }
+                            }
                         }
                     }
                     HorizontalDivider(color = Color(0xFF1B2638))
                 }
             }
+        }
+        if (folderDialogChat != null) {
+            AlertDialog(
+                onDismissRequest = { folderDialogChat = null },
+                title = { Text("Папка чата") },
+                text = { OutlinedTextField(value = folderDraft, onValueChange = { folderDraft = it.take(32) }, label = { Text("Название (пусто — без папки)") }, singleLine = true) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        folderDialogChat?.let { onSetChatOrganization(it, it.isArchived, folderDraft.trim().takeIf(String::isNotEmpty)) }
+                        folderDialogChat = null
+                    }) { Text("Сохранить") }
+                },
+                dismissButton = { TextButton(onClick = { folderDialogChat = null }) { Text("Отмена") } }
+            )
         }
         NavigationBar(containerColor = Panel) {
             NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Чаты") })
@@ -2392,6 +2452,15 @@ private fun ChatScreen(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
+    var messageSearchActive by remember(chat.id) { mutableStateOf(false) }
+    var messageSearchQuery by remember(chat.id) { mutableStateOf("") }
+    var messageSearchResults by remember(chat.id) { mutableStateOf(emptyList<NexMessage>()) }
+    var messageSearchStatus by remember(chat.id) { mutableStateOf("") }
+    var messageSearchBusy by remember(chat.id) { mutableStateOf(false) }
+    var pollVotes by remember(chat.id) { mutableStateOf(emptyList<NexPollVote>()) }
+    var selectedMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
+    var locallyHiddenMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
+    val displayedMessages = (if (messageSearchActive) messageSearchResults else messages).filterNot { it.id in locallyHiddenMessageIds }
     var groupRoster by remember(chat.id) { mutableStateOf(emptyList<NexGroupMember>()) }
     var typingCount by remember(chat.id) { mutableIntStateOf(0) }
     var reactionCounts by remember(chat.id) { mutableStateOf<Map<String, Map<String, Int>>>(emptyMap()) }
@@ -2423,6 +2492,14 @@ private fun ChatScreen(
             val status = withContext(Dispatchers.IO) { SupabaseChat.loadTypingUsers(accessToken, chat.id, currentUserId) }
             if (status.success) typingCount = status.value ?: 0
             delay(3_000L)
+        }
+    }
+    LaunchedEffect(chat.id, accessToken, messages.joinToString("|") { it.id }) {
+        while (true) {
+            val pollIds = messages.filter { it.messageType == "poll" }.map { it.id }
+            val result = withContext(Dispatchers.IO) { SupabaseChat.loadPollVotes(accessToken, pollIds) }
+            if (result.success) pollVotes = result.value.orEmpty()
+            delay(5_000L)
         }
     }
     LaunchedEffect(chat.id, accessToken, messageIdsForReactions) {
@@ -2457,6 +2534,9 @@ private fun ChatScreen(
         voiceAmplitude = 0
     }
     var selectedDeleteMessageId by remember { mutableStateOf<String?>(null) }
+    var showPollDialog by remember(chat.id) { mutableStateOf(false) }
+    var pollQuestion by remember(chat.id) { mutableStateOf("") }
+    var pollOptions by remember(chat.id) { mutableStateOf(listOf("", "")) }
     var editingMessage by remember { mutableStateOf<NexMessage?>(null) }
     var editMessageText by remember { mutableStateOf("") }
     var forwardingMessage by remember { mutableStateOf<NexMessage?>(null) }
@@ -2648,6 +2728,14 @@ private fun ChatScreen(
                     fontSize = 10.sp
                 )
             }
+            IconButton(onClick = {
+                messageSearchActive = !messageSearchActive
+                messageSearchQuery = ""
+                messageSearchResults = emptyList()
+                messageSearchStatus = ""
+            }, enabled = !recording) {
+                Icon(Icons.Default.Search, if (messageSearchActive) "Закрыть поиск" else "Поиск по сообщениям", tint = Cyan)
+            }
             // Audio/video calling is available in both direct and group chats.
             IconButton(onClick = { requestCall(false) }, enabled = !recording) {
                 Icon(Icons.Default.Call, if (chat.isGroup) "Групповой аудиозвонок" else "Аудиозвонок", tint = Cyan)
@@ -2658,6 +2746,77 @@ private fun ChatScreen(
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
+        if (selectedMessageIds.isNotEmpty()) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(selectedMessageIds.size.toString() + " выбрано", color = Cyan, modifier = Modifier.weight(1f))
+                TextButton(onClick = { selectedMessageIds = emptySet() }) { Text("Отмена", color = Muted) }
+                TextButton(onClick = {
+                    val ids = selectedMessageIds.toList()
+                    scope.launch {
+                        val hidden = withContext(Dispatchers.IO) {
+                            SupabaseChat.hideMessagesForMe(accessToken, currentUserId, ids)
+                        }
+                        if (hidden.success) {
+                            locallyHiddenMessageIds = locallyHiddenMessageIds + ids
+                            selectedMessageIds = emptySet()
+                            selectedDeleteMessageId = null
+                            recordNotice = "Сообщения скрыты только у тебя."
+                        } else recordNotice = hidden.message
+                    }
+                }) { Text("Скрыть у меня", color = Color(0xFFFF9292)) }
+            }
+        }
+        if (messageSearchActive) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = messageSearchQuery,
+                    onValueChange = { messageSearchQuery = it.take(120) },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    label = { Text("Поиск по сообщениям") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = Color.White, unfocusedTextColor = Color.White,
+                        focusedBorderColor = Cyan, unfocusedBorderColor = Muted,
+                        focusedLabelColor = Cyan, unfocusedLabelColor = Muted,
+                        cursorColor = Cyan
+                    )
+                )
+                Spacer(Modifier.width(8.dp))
+                IconButton(
+                    enabled = !messageSearchBusy && messageSearchQuery.trim().length >= 2,
+                    onClick = {
+                        scope.launch {
+                            messageSearchBusy = true
+                            messageSearchStatus = "Ищем…"
+                            val result = withContext(Dispatchers.IO) {
+                                SupabaseChat.searchMessages(accessToken, chat.id, messageSearchQuery)
+                            }
+                            if (result.success) {
+                                messageSearchResults = result.value.orEmpty()
+                                messageSearchStatus = "Найдено: ${messageSearchResults.size}"
+                            } else {
+                                messageSearchStatus = result.message
+                            }
+                            messageSearchBusy = false
+                        }
+                    }
+                ) {
+                    if (messageSearchBusy) CircularProgressIndicator(Modifier.size(20.dp), color = Cyan, strokeWidth = 2.dp)
+                    else Icon(Icons.Default.Search, "Найти", tint = Cyan)
+                }
+            }
+            if (messageSearchStatus.isNotBlank()) {
+                Text(messageSearchStatus, color = Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp))
+            }
+        }
         if (chat.isGroup && groupRoster.isNotEmpty()) {
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 7.dp)) {
                 Text("Участники · ${groupRoster.size}", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
@@ -2703,16 +2862,26 @@ private fun ChatScreen(
                     )
                 }
             }
-            items(messages, key = { it.id }) { message ->
+            if (messageSearchActive && messageSearchResults.isEmpty() && messageSearchStatus.startsWith("Найдено: 0")) {
+                item { Text("Ничего не найдено.", color = Muted, modifier = Modifier.fillMaxWidth().padding(24.dp)) }
+            }
+            items(displayedMessages, key = { it.id }) { message ->
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = if (message.senderId == currentUserId) Alignment.End else Alignment.Start
                 ) {
                 Row(
                     Modifier.fillMaxWidth().combinedClickable(
-                        onClick = { if (selectedDeleteMessageId == message.id) selectedDeleteMessageId = null },
-                        onLongClick = { selectedDeleteMessageId = if (selectedDeleteMessageId == message.id) null else message.id }
-                    ),
+                        onClick = {
+                            if (selectedMessageIds.isNotEmpty()) {
+                                selectedMessageIds = if (message.id in selectedMessageIds) selectedMessageIds - message.id else selectedMessageIds + message.id
+                            } else if (selectedDeleteMessageId == message.id) selectedDeleteMessageId = null
+                        },
+                        onLongClick = {
+                            selectedDeleteMessageId = null
+                            selectedMessageIds = if (message.id in selectedMessageIds) selectedMessageIds - message.id else selectedMessageIds + message.id
+                        }
+                    ).then(if (message.id in selectedMessageIds) Modifier.background(Color(0x334D9FFF), RoundedCornerShape(14.dp)) else Modifier),
                     horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -2744,6 +2913,25 @@ private fun ChatScreen(
                         FileAttachmentBubble(message = message, outgoing = message.senderId == currentUserId) {
                             onOpenAttachment(message)
                         }
+                    } else if (message.messageType == "poll") {
+                        PollMessageBubble(
+                            message = message,
+                            votes = pollVotes.filter { it.pollMessageId == message.id },
+                            currentUserId = currentUserId,
+                            onVote = { optionIndex ->
+                                scope.launch {
+                                    val voted = withContext(Dispatchers.IO) {
+                                        SupabaseChat.castPollVote(accessToken, message.id, currentUserId, optionIndex)
+                                    }
+                                    if (voted.success) {
+                                        val refreshed = withContext(Dispatchers.IO) {
+                                            SupabaseChat.loadPollVotes(accessToken, messages.filter { it.messageType == "poll" }.map { it.id })
+                                        }
+                                        if (refreshed.success) pollVotes = refreshed.value.orEmpty()
+                                    } else recordNotice = voted.message
+                                }
+                            }
+                        )
                     } else {
                         Text(
                             message.body,
@@ -2943,6 +3131,7 @@ private fun ChatScreen(
             IconButton(onClick = { requestVideoMessage() }, enabled = !recording) {
                 Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent)
             }
+            IconButton(onClick = { showPollDialog = true }, enabled = !recording) { Text("📊", fontSize = 19.sp) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
             IconButton(
@@ -2960,6 +3149,52 @@ private fun ChatScreen(
             }
         }
     }
+    if (showPollDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showPollDialog = false },
+            title = { Text("Новый опрос") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = pollQuestion, onValueChange = { pollQuestion = it.take(300) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Вопрос") }, singleLine = false)
+                    pollOptions.forEachIndexed { index, option ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = option,
+                                onValueChange = { value -> pollOptions = pollOptions.toMutableList().also { it[index] = value.take(120) } },
+                                modifier = Modifier.weight(1f), label = { Text("Вариант ${index + 1}") }, singleLine = true)
+                            if (pollOptions.size > 2) IconButton(onClick = { pollOptions = pollOptions.filterIndexed { i, _ -> i != index } }) {
+                                Icon(Icons.Default.Close, "Удалить вариант", tint = Muted)
+                            }
+                        }
+                    }
+                    TextButton(onClick = { if (pollOptions.size < 10) pollOptions = pollOptions + "" }, enabled = pollOptions.size < 10) {
+                        Text("＋ Добавить вариант", color = Cyan)
+                    }
+                    Text("Один голос на участника. Голос можно изменить.", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val question = pollQuestion.trim()
+                    val options = pollOptions.map { it.trim() }
+                    if (question.length < 2 || options.size !in 2..10 || options.any { it.isBlank() } ||
+                        options.distinctBy { it.lowercase() }.size != options.size) {
+                        recordNotice = "Заполни вопрос и все разные варианты ответа."
+                    } else {
+                        showPollDialog = false
+                        scope.launch {
+                            val created = withContext(Dispatchers.IO) {
+                                SupabaseChat.createPoll(accessToken, chat.id, currentUserId, question, options)
+                            }
+                            recordNotice = if (created.success) "Опрос отправлен." else created.message
+                            if (created.success) { pollQuestion = ""; pollOptions = listOf("", "") }
+                        }
+                    }
+                }) { Text("Отправить") }
+            },
+            dismissButton = { TextButton(onClick = { showPollDialog = false }) { Text("Отмена") } }
+        )
+    }
     if (showVideoRecorder) {
         VideoMessageRecorder(
             onClose = { showVideoRecorder = false },
@@ -2969,6 +3204,42 @@ private fun ChatScreen(
                 onAttach(uri)
             }
         )
+    }
+}
+
+@Composable
+private fun PollMessageBubble(message: NexMessage, votes: List<NexPollVote>, currentUserId: String, onVote: (Int) -> Unit) {
+    val parsed = remember(message.id, message.body) { runCatching { org.json.JSONObject(message.body) }.getOrNull() }
+    val question = parsed?.optString("question").orEmpty().ifBlank { "Опрос" }
+    val options = remember(message.id, message.body) {
+        val array = parsed?.optJSONArray("options") ?: org.json.JSONArray()
+        (0 until array.length()).map { array.optString(it) }
+    }
+    val selected = votes.firstOrNull { it.userId == currentUserId }?.optionIndex
+    val total = votes.size
+    Column(Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(18.dp))
+        .liquidGlass(RoundedCornerShape(18.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("📊 ОПРОС", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(question, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        options.forEachIndexed { index, option ->
+            val count = votes.count { it.optionIndex == index }
+            val percent = if (total == 0) 0 else count * 100 / total
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .background(if (selected == index) Color(0x443D8BFF) else Panel)
+                .clickable { onVote(index) }.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (selected == index) "● " else "○ ", color = Cyan)
+                    Text(option, color = Color.White, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    if (total > 0) Text("$percent% · $count", color = Muted, fontSize = 10.sp)
+                }
+                if (total > 0) androidx.compose.material3.LinearProgressIndicator(
+                    progress = percent / 100f,
+                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp).height(3.dp),
+                    color = Cyan, trackColor = Color.White.copy(alpha = 0.12f)
+                )
+            }
+        }
+        Text("$total голосов · нажми, чтобы проголосовать или изменить ответ", color = Muted, fontSize = 10.sp)
     }
 }
 
