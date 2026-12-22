@@ -15,6 +15,16 @@ globalThis.fetch = async (input, init = {}) => {
     return Response.json({ message: "Unauthorized" }, { status: 401 });
   }
 
+  if (url.hostname === "dczdjaqehqaashdkpnqh.supabase.co" && url.pathname === "/auth/v1/health") {
+    return Response.json({ status: "ok" }, { status: 200 });
+  }
+
+  if (url.hostname === "dczdjaqehqaashdkpnqh.supabase.co" && (
+    url.pathname.startsWith("/rest/v1/") || url.pathname.startsWith("/storage/v1/")
+  )) {
+    return Response.json({ ok: true }, { status: 200 });
+  }
+
   if (url.hostname === "rtc.live.cloudflare.com") {
     const body = JSON.parse(init.body || "{}");
     if (body.customIdentifier === "nexchat:test-user-fail") {
