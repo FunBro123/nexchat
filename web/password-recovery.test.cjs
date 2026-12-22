@@ -15,7 +15,6 @@ test('web password recovery UI and Supabase flow are present and synchronized', 
     'client.auth.updateUser({password})',
     'mode=reset-password',
     "params.get('mode')==='request-reset'",
-    "params.get('email')||''"
   ]) assert.ok(web.includes(token), 'Missing password recovery integration: ' + token);
 });
 
@@ -24,7 +23,8 @@ test('Android opens the web recovery form so Supabase CAPTCHA can be completed',
   const activity = fs.readFileSync('app/src/main/java/ru/nexchat/app/MainActivity.kt', 'utf8');
   assert.doesNotMatch(auth, /fun recoverPassword\(/);
   assert.doesNotMatch(auth, /\/auth\/v1\/recover\?/);
-  assert.match(activity, /mode=request-reset&email=/);
+  assert.match(activity, /mode=request-reset/);
+  assert.doesNotMatch(activity, /email=/);
   assert.match(activity, /context\.startActivity\(Intent\(Intent\.ACTION_VIEW/);
   assert.match(activity, /Забыли пароль\?/);
 });
