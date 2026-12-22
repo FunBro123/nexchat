@@ -131,11 +131,11 @@ END $$;
 
 -- User A's notification preference must remain unchanged after B's attempted update.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
-DO $ BEGIN
+DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.chat_preferences WHERE chat_id='10000000-0000-0000-0000-000000000001' AND notifications_enabled=false) THEN
     RAISE EXCEPTION 'B changed A notification preference';
   END IF;
-END $;
+END $$;
 
 -- User C is not a member of chat 1: every new chat-scoped surface must be invisible.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
