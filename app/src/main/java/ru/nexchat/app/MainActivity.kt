@@ -1098,7 +1098,7 @@ private fun NexChatApp() {
                             chat = chat, messages = messages, callHistory = chatCallHistory,
                             currentUserId = userId, accessToken = active.accessToken,
                             callNotice = callNotice,
-                            draft = draft, onDraft = { draft = it }, replyingToMessage = replyingToMessage, onReplyMessage = { replyingToMessage = it }, sendingMessage = sendingMessage,
+                            draft = draft, onDraft = { draft = it }, replyingToMessage = replyingToMessage, onReplyMessage = { replyingToMessage = it }, availableChats = chats, sendingMessage = sendingMessage,
                             loadingOlderMessages = loadingOlderMessages,
                             noOlderMessages = noOlderMessages,
                             onLoadOlder = {
@@ -2386,7 +2386,7 @@ private fun VideoMessageRecorder(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String, callNotice: String,
-    draft: String, onDraft: (String) -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
+    draft: String, onDraft: (String) -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, availableChats: List<NexChat>, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
@@ -2459,6 +2459,7 @@ private fun ChatScreen(
     var selectedDeleteMessageId by remember { mutableStateOf<String?>(null) }
     var editingMessage by remember { mutableStateOf<NexMessage?>(null) }
     var editMessageText by remember { mutableStateOf("") }
+    var forwardingMessage by remember { mutableStateOf<NexMessage?>(null) }
     val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val messageIdsKey = messages.joinToString("|") { it.id }
     val outgoingMessageIds = messages.filter { it.senderId == currentUserId }.map { it.id }
@@ -2756,6 +2757,7 @@ private fun ChatScreen(
                     if (selectedDeleteMessageId == message.id) {
                         Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { onReplyMessage(message); selectedDeleteMessageId = null }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Ответить", color = Cyan, fontSize = 10.sp) }
+                            TextButton(onClick = { selectedDeleteMessageId = null; forwardingMessage = message }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Переслать", color = Cyan, fontSize = 10.sp) }
                             TextButton(onClick = {
                                 selectedDeleteMessageId = null
                                 scope.launch {
@@ -2839,6 +2841,32 @@ private fun ChatScreen(
                 Icon(Icons.Default.KeyboardArrowDown, contentDescription = "Прокрутить вниз")
             }
         }
+        }
+        if (forwardingMessage != null) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { forwardingMessage = null },
+                title = { Text("Переслать сообщение") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Выбери чат:", color = Muted, fontSize = 12.sp)
+                        availableChats.filter { it.id != chat.id }.forEach { target ->
+                            TextButton(
+                                onClick = {
+                                    val source = forwardingMessage ?: return@TextButton
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) { SupabaseChat.forwardMessage(accessToken, target.id, currentUserId, source) }
+                                        recordNotice = if (result.success) "Сообщение переслано в «${target.title}»." else result.message
+                                        forwardingMessage = null
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(target.title, color = Color.White, maxLines = 1) }
+                        }
+                        if (availableChats.none { it.id != chat.id }) Text("Нет других чатов для пересылки.", color = Muted)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { forwardingMessage = null }) { Text("Закрыть") } }
+            )
         }
         if (editingMessage != null) {
             androidx.compose.material3.AlertDialog(
