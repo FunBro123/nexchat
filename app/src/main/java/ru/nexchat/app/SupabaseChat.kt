@@ -14,7 +14,7 @@ data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?, val badgeType: String? = null, val badgeLabel: String? = null, val badgePlatform: String? = null)
 data class NexSearchUser(val username: String, val displayName: String, val avatarUrl: String?, val isOnline: Boolean = false, val badgeType: String? = null, val badgeLabel: String? = null, val badgePlatform: String? = null)
 data class NexAdminProfile(val id: String, val username: String, val displayName: String, val badgeType: String?, val badgeLabel: String?, val badgePlatform: String?)
-data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null, val peerUserId: String? = null, val isOnline: Boolean = false, val isArchived: Boolean = false, val folderName: String? = null)
+data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null, val peerUserId: String? = null, val isOnline: Boolean = false, val isArchived: Boolean = false, val folderName: String? = null, val notificationsEnabled: Boolean = true)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
 data class NexGroupCallParticipant(
@@ -906,7 +906,7 @@ object SupabaseChat {
         // Load per-user archive/folder preferences. RLS limits rows to this user.
         val (preferencesCode, preferencesRaw) = request(
             "GET",
-            "/rest/v1/chat_preferences?select=chat_id,is_archived,folder_name&user_id=eq.$uid",
+            "/rest/v1/chat_preferences?select=chat_id,is_archived,folder_name,notifications_enabled&user_id=eq.$uid",
             accessToken
         )
         val preferences = if (preferencesCode in 200..299) {
@@ -914,14 +914,16 @@ object SupabaseChat {
             (0 until rows.length()).mapNotNull { index ->
                 val item = rows.optJSONObject(index) ?: return@mapNotNull null
                 val chatId = item.safeString("chat_id")
-                if (chatId.isBlank()) null else chatId to (
-                    item.optBoolean("is_archived") to item.safeString("folder_name").takeIf { it.isNotBlank() && it != "null" }
+                if (chatId.isBlank()) null else chatId to Triple(
+                    item.optBoolean("is_archived"),
+                    item.safeString("folder_name").takeIf { it.isNotBlank() && it != "null" },
+                    if (item.has("notifications_enabled")) item.optBoolean("notifications_enabled") else true
                 )
             }.toMap()
         } else emptyMap()
         val organizedChats = chats.map { chat ->
             val preference = preferences[chat.id]
-            chat.copy(isArchived = preference?.first ?: false, folderName = preference?.second)
+            chat.copy(isArchived = preference?.first ?: false, folderName = preference?.second, notificationsEnabled = preference?.third ?: true)
         }
         // Resolve private avatars for direct-chat peers in two batched queries.
         val chatIds = organizedChats.filterNot { it.isGroup }.map { it.id }.distinct()
@@ -997,6 +999,30 @@ object SupabaseChat {
             if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось сохранить папку или архив чата.")
+        }
+    }
+
+    fun saveChatNotifications(accessToken: String, userId: String, chatId: String, enabled: Boolean): ChatApiResult<Boolean> {
+        return try {
+            if (userId.isBlank() || chatId.isBlank()) {
+                return ChatApiResult(false, message = "Не удалось определить чат или пользователя.")
+            }
+            val payload = JSONObject()
+                .put("user_id", userId)
+                .put("chat_id", chatId)
+                .put("notifications_enabled", enabled)
+                .toString()
+            val (code, raw) = request(
+                "POST",
+                "/rest/v1/chat_preferences?on_conflict=user_id,chat_id",
+                accessToken,
+                payload,
+                "resolution=merge-duplicates,return=minimal"
+            )
+            if (code in 200..299) ChatApiResult(true, true)
+            else ChatApiResult(false, message = errorMessage(code, raw))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось сохранить настройки уведомлений.")
         }
     }
 
