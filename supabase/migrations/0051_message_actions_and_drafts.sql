@@ -126,3 +126,43 @@ CREATE POLICY chat_drafts_delete_own ON public.chat_drafts
 GRANT SELECT, INSERT, UPDATE (body, updated_at), DELETE ON public.chat_drafts TO authenticated;
 
 REVOKE ALL ON FUNCTION public.set_message_edited_at() FROM PUBLIC, anon, authenticated;
+
+-- Prevent replies from referencing a message in another chat and prevent
+-- forwarding a source message the caller cannot access.
+CREATE OR REPLACE FUNCTION public.validate_message_action_references()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  referenced_chat uuid;
+BEGIN
+  IF NEW.reply_to_message_id IS NOT NULL THEN
+    SELECT m.chat_id INTO referenced_chat
+    FROM public.messages AS m
+    WHERE m.id = NEW.reply_to_message_id;
+    IF referenced_chat IS NULL OR referenced_chat <> NEW.chat_id THEN
+      RAISE EXCEPTION 'Reply target must belong to the same chat';
+    END IF;
+  END IF;
+
+  IF NEW.forwarded_from_message_id IS NOT NULL THEN
+    SELECT m.chat_id INTO referenced_chat
+    FROM public.messages AS m
+    WHERE m.id = NEW.forwarded_from_message_id;
+    IF referenced_chat IS NULL OR NOT public.is_chat_member(referenced_chat) THEN
+      RAISE EXCEPTION 'Forward source is unavailable';
+    END IF;
+  END IF;
+
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS messages_validate_action_references ON public.messages;
+CREATE TRIGGER messages_validate_action_references
+BEFORE INSERT OR UPDATE OF reply_to_message_id, forwarded_from_message_id, chat_id
+ON public.messages
+FOR EACH ROW EXECUTE FUNCTION public.validate_message_action_references();
+
+REVOKE ALL ON FUNCTION public.validate_message_action_references() FROM PUBLIC, anon, authenticated;
