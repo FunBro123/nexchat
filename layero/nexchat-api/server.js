@@ -9,6 +9,9 @@ const PORT = Number(process.env.PORT || 3000);
 const SUPABASE_PUBLIC_KEY = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_PUBLISHABLE_KEY || "";
 const TURN_URLS = (process.env.NEXCHAT_TURN_URLS || "").split(/[;,]/).map(value => value.trim()).filter(value => /^turns?:/i.test(value));
 const TURN_REST_SECRET = process.env.NEXCHAT_TURN_REST_SECRET || "";
+const TURN_PROVIDER = (process.env.NEXCHAT_TURN_PROVIDER || "rest").trim().toLowerCase();
+const TURN_STATIC_USERNAME = process.env.NEXCHAT_TURN_USERNAME || "";
+const TURN_STATIC_PASSWORD = process.env.NEXCHAT_TURN_PASSWORD || "";
 const TURN_CREDENTIAL_TTL = Math.min(Math.max(Number(process.env.NEXCHAT_TURN_CREDENTIAL_TTL || 600), 120), 3600);
 const CLOUDFLARE_TURN_KEY_ID = process.env.CLOUDFLARE_TURN_KEY_ID || "";
 const CLOUDFLARE_TURN_KEY_SECRET = process.env.CLOUDFLARE_TURN_KEY_SECRET || "";
@@ -32,28 +35,25 @@ function allowTurnRequest(ip) {
   return entry.count <= 30;
 }
 
-async function verifyNexchatSession(req) {
-  const authorization = req.headers.authorization || "";
-  const match = authorization.match(/^Bearer\s+(.+)$/i);
-  if (!match) return { error: 401 };
-  const authResponse = await fetch(`${SUPABASE_ORIGIN}/auth/v1/user`, {
-    headers: { apikey: SUPABASE_PUBLIC_KEY, authorization: `Bearer ${match[1]}` }
-  });
-  if (!authResponse.ok) return { error: 401 };
-  const authUser = await authResponse.json();
-  if (!authUser || typeof authUser.id !== "string" || !authUser.id) return { error: 401 };
-  return { userId: authUser.id };
-}
-
 async function issueTurnCredentials(req, res) {
   if (!allowTurnRequest(getClientIp(req))) {
     return sendJson(res, 429, { error: "Too many TURN credential requests" });
   }
-  try {
-    const session = await verifyNexchatSession(req);
-    if (session.error) return sendJson(res, session.error, { error: "Authentication required or session expired" });
+  const authorization = req.headers.authorization || "";
+  const match = authorization.match(/^Bearer\\s+(.+)$/i);
+  if (!match) return sendJson(res, 401, { error: "Authentication required" });
 
-    // Prefer managed Cloudflare TURN when configured. The key secret stays on this server.
+  try {
+    const authResponse = await fetch(`${SUPABASE_ORIGIN}/auth/v1/user`, {
+      headers: { apikey: SUPABASE_PUBLIC_KEY, authorization: `Bearer ${match[1]}` }
+    });
+    if (!authResponse.ok) return sendJson(res, 401, { error: "Invalid or expired session" });
+    const authUser = await authResponse.json();
+    if (!authUser || typeof authUser.id !== "string" || !authUser.id) {
+      return sendJson(res, 401, { error: "Invalid user session" });
+    }
+
+    // Cloudflare Realtime TURN is optional and takes priority when its server-side key is configured.
     if (CLOUDFLARE_TURN_KEY_ID && CLOUDFLARE_TURN_KEY_SECRET) {
       const response = await fetch(
         `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(CLOUDFLARE_TURN_KEY_ID)}/credentials/generate-ice-servers`,
@@ -65,7 +65,7 @@ async function issueTurnCredentials(req, res) {
           },
           body: JSON.stringify({
             ttl: TURN_CREDENTIAL_TTL,
-            customIdentifier: `nexchat:${session.userId}`
+            customIdentifier: `nexchat:${authUser.id}`
           })
         }
       );
@@ -78,23 +78,42 @@ async function issueTurnCredentials(req, res) {
       if (!Array.isArray(data.iceServers) || data.iceServers.length === 0) {
         return sendJson(res, 502, { error: "Cloudflare returned an invalid ICE server configuration" });
       }
-      return sendJson(res, 200, { iceServers: data.iceServers, expiresIn: TURN_CREDENTIAL_TTL });
+      return sendJson(res, 200, { iceServers: data.iceServers, expiresIn: TURN_CREDENTIAL_TTL, provider: "cloudflare" });
     }
 
-    // Backward-compatible self-hosted coturn mode.
-    if (!TURN_REST_SECRET || TURN_URLS.length === 0) {
+    // Preserve the existing static and coturn providers as fallbacks.
+    const staticProvider = TURN_PROVIDER === "static" || TURN_PROVIDER === "expressturn";
+    const restProvider = TURN_PROVIDER === "rest" || TURN_PROVIDER === "coturn";
+    if (!staticProvider && !restProvider) {
+      return sendJson(res, 503, { error: "Unsupported TURN provider configuration" });
+    }
+    if (TURN_URLS.length === 0 || (staticProvider && (!TURN_STATIC_USERNAME || !TURN_STATIC_PASSWORD)) || (restProvider && !TURN_REST_SECRET)) {
       return sendJson(res, 503, { error: "TURN is not configured" });
     }
-    const expiresAt = Math.floor(Date.now() / 1000) + TURN_CREDENTIAL_TTL;
-    const username = `${expiresAt}:${session.userId}`;
-    const credential = crypto.createHmac("sha1", TURN_REST_SECRET).update(username).digest("base64");
+
+    let turnServers;
+    let expiresAt;
+    if (staticProvider) {
+      turnServers = TURN_URLS.map(url => ({
+        urls: url,
+        username: TURN_STATIC_USERNAME,
+        credential: TURN_STATIC_PASSWORD
+      }));
+      expiresAt = null;
+    } else {
+      expiresAt = Math.floor(Date.now() / 1000) + TURN_CREDENTIAL_TTL;
+      const username = `${expiresAt}:${authUser.id}`;
+      const credential = crypto.createHmac("sha1", TURN_REST_SECRET).update(username).digest("base64");
+      turnServers = TURN_URLS.map(url => ({ urls: url, username, credential }));
+    }
     return sendJson(res, 200, {
       iceServers: [
-        ...TURN_URLS.map(url => ({ urls: url, username, credential })),
+        ...turnServers,
         { urls: "stun:stun.l.google.com:19302" },
         { urls: "stun:stun.cloudflare.com:3478" }
       ],
-      expiresAt
+      expiresAt,
+      provider: TURN_PROVIDER
     });
   } catch (error) {
     console.error("TURN credential generation failed:", error?.message || error);
