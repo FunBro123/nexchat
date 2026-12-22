@@ -31,6 +31,22 @@ object SupabaseAuth {
         return post("/auth/v1/token?grant_type=password", JSONObject().put("email", normalizedEmail).put("password", password))
     }
 
+    fun recoverPassword(email: String, redirectTo: String): AuthCallResult {
+        configError()?.let { return AuthCallResult(false, it) }
+        val normalizedEmail = email.trim().lowercase()
+        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(normalizedEmail).matches()) {
+            return AuthCallResult(false, "Введи корректный адрес электронной почты.")
+        }
+        val encodedRedirect = java.net.URLEncoder.encode(redirectTo, Charsets.UTF_8.name())
+        val result = post(
+            "/auth/v1/recover?redirect_to=$encodedRedirect",
+            JSONObject().put("email", normalizedEmail)
+        )
+        return if (result.success) {
+            result.copy(message = "Если аккаунт с таким адресом существует, письмо для восстановления отправлено. Проверь почту и папку «Спам».")
+        } else result
+    }
+
     fun refresh(refreshToken: String, email: String): AuthCallResult {
         configError()?.let { return AuthCallResult(false, it) }
         val result = post("/auth/v1/token?grant_type=refresh_token", JSONObject().put("refresh_token", refreshToken))
@@ -77,10 +93,10 @@ object SupabaseAuth {
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
             val raw = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
             val json = runCatching { JSONObject(raw) }.getOrNull()
-            if (status in 200..299 && json != null) {
-                val access = json.optString("access_token")
-                val refresh = json.optString("refresh_token")
-                val email = json.optJSONObject("user")?.optString("email").orEmpty()
+            if (status in 200..299) {
+                val access = json?.optString("access_token").orEmpty()
+                val refresh = json?.optString("refresh_token").orEmpty()
+                val email = json?.optJSONObject("user")?.optString("email").orEmpty()
                 val session = if (access.isNotBlank() && refresh.isNotBlank()) AuthSession(access, refresh, email) else null
                 AuthCallResult(true, "Запрос выполнен.", session)
             } else {
