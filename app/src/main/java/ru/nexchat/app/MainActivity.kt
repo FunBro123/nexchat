@@ -186,6 +186,7 @@ private fun NexChatApp() {
     var loadingOlderMessages by remember { mutableStateOf(false) }
     var noOlderMessages by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    var replyingToMessage by remember { mutableStateOf<NexMessage?>(null) }
     var sendingMessage by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var foundUsers by remember { mutableStateOf(emptyList<NexSearchUser>()) }
@@ -1096,7 +1097,7 @@ private fun NexChatApp() {
                             chat = chat, messages = messages, callHistory = chatCallHistory,
                             currentUserId = userId, accessToken = active.accessToken,
                             callNotice = callNotice,
-                            draft = draft, onDraft = { draft = it }, sendingMessage = sendingMessage,
+                            draft = draft, onDraft = { draft = it }, replyingToMessage = replyingToMessage, onReplyMessage = { replyingToMessage = it }, sendingMessage = sendingMessage,
                             loadingOlderMessages = loadingOlderMessages,
                             noOlderMessages = noOlderMessages,
                             onLoadOlder = {
@@ -1264,7 +1265,7 @@ private fun NexChatApp() {
                                     scope.launch {
                                         try {
                                             val result = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text)
+                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id)
                                             }
                                             if (!result.success) {
                                                 // Не очищаем поле: пользователь сможет исправить или повторить отправку.
@@ -1273,6 +1274,7 @@ private fun NexChatApp() {
                                                 // Не стираем текст, который пользователь мог набрать,
                                                 // пока предыдущая отправка выполнялась.
                                                 if (draft.trim() == text) draft = ""
+                                                replyingToMessage = null
                                                 notice = ""
                                                 // Сразу показываем подтверждённое сервером сообщение — не ждём следующего опроса.
                                                 result.value?.let { sentMessage ->
@@ -2382,7 +2384,7 @@ private fun VideoMessageRecorder(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String, callNotice: String,
-    draft: String, onDraft: (String) -> Unit, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
+    draft: String, onDraft: (String) -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
@@ -2444,6 +2446,8 @@ private fun ChatScreen(
         voiceAmplitude = 0
     }
     var selectedDeleteMessageId by remember { mutableStateOf<String?>(null) }
+    var editingMessage by remember { mutableStateOf<NexMessage?>(null) }
+    var editMessageText by remember { mutableStateOf("") }
     val messageListState = androidx.compose.foundation.lazy.rememberLazyListState()
     val messageIdsKey = messages.joinToString("|") { it.id }
     val outgoingMessageIds = messages.filter { it.senderId == currentUserId }.map { it.id }
@@ -2695,7 +2699,7 @@ private fun ChatScreen(
                 Row(
                     Modifier.fillMaxWidth().combinedClickable(
                         onClick = { if (selectedDeleteMessageId == message.id) selectedDeleteMessageId = null },
-                        onLongClick = { if (message.senderId == currentUserId) selectedDeleteMessageId = message.id }
+                        onLongClick = { selectedDeleteMessageId = if (selectedDeleteMessageId == message.id) null else message.id }
                     ),
                     horizontalArrangement = if (message.senderId == currentUserId) Arrangement.End else Arrangement.Start,
                     verticalAlignment = Alignment.CenterVertically
@@ -2738,15 +2742,27 @@ private fun ChatScreen(
                                 .padding(13.dp)
                         )
                     }
-                    if (message.senderId == currentUserId && selectedDeleteMessageId == message.id) {
-                        TextButton(
-                            onClick = {
+                    if (selectedDeleteMessageId == message.id) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { onReplyMessage(message); selectedDeleteMessageId = null }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Ответить", color = Cyan, fontSize = 10.sp) }
+                            TextButton(onClick = {
                                 selectedDeleteMessageId = null
-                                onDeleteMessage(message)
-                            },
-                            contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)
-                        ) {
-                            Text("Удалить", color = Color(0xFFFF9292), fontSize = 10.sp)
+                                scope.launch {
+                                    val saved = withContext(Dispatchers.IO) { SupabaseChat.saveMessage(accessToken, message.id, currentUserId) }
+                                    recordNotice = if (saved.success) "Сообщение сохранено." else saved.message
+                                }
+                            }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Сохранить", color = Cyan, fontSize = 10.sp) }
+                            TextButton(onClick = {
+                                selectedDeleteMessageId = null
+                                scope.launch {
+                                    val pinned = withContext(Dispatchers.IO) { SupabaseChat.pinMessage(accessToken, chat.id, message.id, currentUserId) }
+                                    recordNotice = if (pinned.success) "Сообщение закреплено." else pinned.message
+                                }
+                            }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Закрепить", color = Cyan, fontSize = 10.sp) }
+                            if (message.senderId == currentUserId) {
+                                TextButton(onClick = { selectedDeleteMessageId = null; editingMessage = message; editMessageText = message.body }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Изменить", color = Cyan, fontSize = 10.sp) }
+                                TextButton(onClick = { selectedDeleteMessageId = null; onDeleteMessage(message) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Удалить", color = Color(0xFFFF9292), fontSize = 10.sp) }
+                            }
                         }
                     }
                 }
@@ -2813,6 +2829,25 @@ private fun ChatScreen(
             }
         }
         }
+        if (editingMessage != null) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { editingMessage = null },
+                title = { Text("Изменить сообщение") },
+                text = { OutlinedTextField(value = editMessageText, onValueChange = { editMessageText = it.take(10000) }, modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 6) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val target = editingMessage ?: return@TextButton
+                        val newText = editMessageText.trim()
+                        if (newText.isNotEmpty()) scope.launch {
+                            val result = withContext(Dispatchers.IO) { SupabaseChat.editMessage(accessToken, chat.id, target.id, newText) }
+                            recordNotice = if (result.success) "Сообщение изменено. Обнови чат, чтобы увидеть результат." else result.message
+                            editingMessage = null
+                        }
+                    }, enabled = editMessageText.trim().isNotEmpty()) { Text("Сохранить") }
+                },
+                dismissButton = { TextButton(onClick = { editingMessage = null }) { Text("Отмена") } }
+            )
+        }
         if (!imagePreviewUrl.isNullOrBlank()) {
             androidx.compose.ui.window.Dialog(onDismissRequest = { imagePreviewUrl = null }) {
                 Column(
@@ -2856,6 +2891,15 @@ private fun ChatScreen(
             }
         }
         if (recordNotice.isNotBlank()) Text(recordNotice, color = if (recording) Color(0xFFFFC477) else Muted, fontSize = 11.sp, modifier = Modifier.padding(horizontal = 18.dp))
+        if (replyingToMessage != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF1B2A40)).padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Ответ на сообщение", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                    Text(replyingToMessage.body.ifBlank { "Вложение" }, color = Color.White, fontSize = 11.sp, maxLines = 1)
+                }
+                IconButton(onClick = { onReplyMessage(null) }) { Icon(Icons.Default.Close, "Отменить ответ", tint = Muted) }
+            }
+        }
         Row(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(24.dp)).background(Panel).padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { requestVideoMessage() }, enabled = !recording) {
                 Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent)
