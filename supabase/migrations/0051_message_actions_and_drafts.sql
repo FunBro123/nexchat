@@ -64,7 +64,7 @@ CREATE POLICY chat_pins_insert_members ON public.chat_pins
   WITH CHECK (
     pinned_by = (SELECT auth.uid())
     AND public.is_chat_member(chat_id)
-    AND EXISTS (SELECT 1 FROM public.messages m WHERE m.id = message_id AND m.chat_id = chat_id)
+    AND EXISTS (SELECT 1 FROM public.messages m WHERE m.id = message_id AND m.chat_id = chat_pins.chat_id)
   );
 DROP POLICY IF EXISTS chat_pins_delete_own ON public.chat_pins;
 CREATE POLICY chat_pins_delete_own ON public.chat_pins
