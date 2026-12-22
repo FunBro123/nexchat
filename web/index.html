@@ -466,7 +466,7 @@ async function runMessageSearch(){
  if(query.length<2){status.textContent='Введите минимум 2 символа для поиска.';status.classList.remove('hidden');return}
  $('message-search-run').disabled=true;status.textContent='Ищем сообщения…';status.classList.remove('hidden');
  try{
-  const {data,error}=await client.from('messages').select('id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id').eq('chat_id',activeChat.id).ilike('body','%'+query.replace(/[\\%_]/g,'\\async function loadMessages(scroll){')+'%').order('created_at',{ascending:false}).limit(100);
+  const {data,error}=await client.from('messages').select('id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id').eq('chat_id',activeChat.id).ilike('body','%'+query.replaceAll('%','\\%').replaceAll('_','\\_').order('created_at',{ascending:false}).limit(100);
   if(error)throw error;
   const rows=(data||[]).reverse();messageCache=new Map(rows.map(m=>[m.id,m]));
   $('messages').innerHTML='';
