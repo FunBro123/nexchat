@@ -53,6 +53,7 @@ data class NexMessage(
     val replyToMessageId: String? = null,
     val forwardedFromMessageId: String? = null
 )
+data class NexPollVote(val pollMessageId: String, val userId: String, val optionIndex: Int)
 data class NexMessageReceipt(
     val messageId: String,
     val userId: String,
@@ -1177,6 +1178,60 @@ object SupabaseChat {
     }
 
 
+    fun createPoll(accessToken: String, chatId: String, senderId: String, question: String, options: List<String>): ChatApiResult<NexMessage> {
+        return try {
+            val cleanQuestion = question.trim()
+            val cleanOptions = options.map { it.trim() }
+            if (cleanQuestion.length !in 2..300 || cleanOptions.size !in 2..10 ||
+                cleanOptions.any { it.length !in 1..120 } || cleanOptions.distinctBy { it.lowercase() }.size != cleanOptions.size) {
+                return ChatApiResult(false, message = "Укажи вопрос и от 2 до 10 разных вариантов (до 120 символов каждый).")
+            }
+            val pollBody = JSONObject().put("question", cleanQuestion).put("options", JSONArray(cleanOptions)).toString()
+            val payload = JSONObject().put("chat_id", chatId).put("sender_id", senderId)
+                .put("body", pollBody).put("message_type", "poll").toString()
+            val (code, raw) = request("POST", "/rest/v1/messages", accessToken, payload, "return=representation")
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val item = JSONArray(raw).optJSONObject(0)
+                ?: return ChatApiResult(false, message = "Сервер не вернул созданный опрос.")
+            ChatApiResult(true, NexMessage(item.optString("id"), item.optString("chat_id"),
+                item.optString("sender_id"), item.optString("body"), item.optString("created_at"), "poll"))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось создать опрос.")
+        }
+    }
+
+    fun loadPollVotes(accessToken: String, pollMessageIds: List<String>): ChatApiResult<List<NexPollVote>> {
+        return try {
+            val ids = pollMessageIds.distinct().filter { it.isNotBlank() }
+            if (ids.isEmpty()) return ChatApiResult(true, emptyList())
+            val filter = URLEncoder.encode("in.(" + ids.joinToString(",") + ")", "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/poll_votes?select=poll_message_id,user_id,option_index&poll_message_id=$filter", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val rows = JSONArray(raw)
+            ChatApiResult(true, (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                NexPollVote(row.optString("poll_message_id"), row.optString("user_id"), row.optInt("option_index"))
+            })
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить результаты опроса.")
+        }
+    }
+
+    fun castPollVote(accessToken: String, pollMessageId: String, userId: String, optionIndex: Int): ChatApiResult<Boolean> {
+        return try {
+            if (pollMessageId.isBlank() || userId.isBlank() || optionIndex !in 0..9) {
+                return ChatApiResult(false, message = "Некорректный вариант ответа.")
+            }
+            val payload = JSONObject().put("poll_message_id", pollMessageId)
+                .put("user_id", userId).put("option_index", optionIndex).toString()
+            val (code, raw) = request("POST", "/rest/v1/poll_votes?on_conflict=poll_message_id,user_id", accessToken,
+                payload, "resolution=merge-duplicates,return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось сохранить голос.")
+        }
+    }
+
     fun editMessage(accessToken: String, chatId: String, messageId: String, body: String): ChatApiResult<Boolean> {
         return try {
             val clean = body.trim()
@@ -1193,18 +1248,86 @@ object SupabaseChat {
 
     fun forwardMessage(accessToken: String, targetChatId: String, senderId: String, source: NexMessage): ChatApiResult<Boolean> {
         return try {
-            if (source.attachmentPath != null) return ChatApiResult(false, message = "Пересылка файлов пока недоступна.")
+            if (targetChatId.isBlank() || senderId.isBlank() || source.id.isBlank() ||
+                source.chatId.isBlank() || targetChatId == source.chatId) {
+                return ChatApiResult(false, message = "Выбери другой чат для пересылки.")
+            }
+            var copiedPath: String? = null
+            var forwardToken = accessToken
+            if (source.attachmentPath != null) {
+                val sourceSegments = source.attachmentPath.split("/")
+                if (sourceSegments.size != 3 || sourceSegments[0] != source.chatId ||
+                    sourceSegments[1] != source.senderId ||
+                    sourceSegments.any { it.isBlank() || it == "." || it == ".." }) {
+                    return ChatApiResult(false, message = "Путь вложения не соответствует исходному сообщению.")
+                }
+                val tokenResult = accessTokenForStorageUpload(accessToken)
+                val token = tokenResult.value
+                if (!tokenResult.success || token.isNullOrBlank()) {
+                    return ChatApiResult(false, message = tokenResult.message)
+                }
+                forwardToken = token
+                val safeName = (source.attachmentName ?: "attachment")
+                    .substringAfterLast('/')
+                    .replace(Regex("[^A-Za-z0-9._-]"), "_").take(90).ifBlank { "attachment" }
+                val destination = "$targetChatId/$senderId/${UUID.randomUUID()}-$safeName"
+                val copyUrl = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/copy")
+                val connection = copyUrl.openConnection() as HttpURLConnection
+                try {
+                    connection.requestMethod = "POST"
+                    connection.doOutput = true
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 60000
+                    connection.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                    connection.setRequestProperty("Content-Type", "application/json")
+                    val copyPayload = JSONObject().put("bucketId", "chat-media")
+                        .put("sourceKey", source.attachmentPath)
+                        .put("destinationKey", destination).toString()
+                    connection.outputStream.use { it.write(copyPayload.toByteArray(Charsets.UTF_8)) }
+                    val copyCode = connection.responseCode
+                    val copyStream = if (copyCode in 200..299) connection.inputStream else connection.errorStream
+                    val copyRaw = copyStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    if (copyCode !in 200..299) {
+                        return ChatApiResult(false, message = errorMessage(copyCode, copyRaw))
+                    }
+                    copiedPath = destination
+                } finally {
+                    connection.disconnect()
+                }
+            }
             val payload = JSONObject()
                 .put("chat_id", targetChatId)
                 .put("sender_id", senderId)
                 .put("body", source.body)
-                .put("message_type", "text")
+                .put("message_type", source.messageType)
+                .put("attachment_path", copiedPath ?: JSONObject.NULL)
+                .put("attachment_name", source.attachmentName ?: JSONObject.NULL)
+                .put("attachment_mime", source.attachmentMime ?: JSONObject.NULL)
+                .put("attachment_size", source.attachmentSize ?: JSONObject.NULL)
                 .put("forwarded_from_message_id", source.id)
                 .toString()
-            val (code, raw) = request("POST", "/rest/v1/messages", accessToken, payload, "return=minimal")
-            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+            val (code, raw) = request("POST", "/rest/v1/messages", forwardToken, payload, "return=minimal")
+            if (code !in 200..299) {
+                if (copiedPath != null) {
+                    runCatching {
+                        val cleanupUrl = URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/storage/v1/object/chat-media/" +
+                            copiedPath.split("/").joinToString("/") { URLEncoder.encode(it, "UTF-8") })
+                        val cleanup = cleanupUrl.openConnection() as HttpURLConnection
+                        try {
+                            cleanup.requestMethod = "DELETE"
+                            cleanup.connectTimeout = 10000
+                            cleanup.readTimeout = 15000
+                            cleanup.setRequestProperty("apikey", BuildConfig.SUPABASE_ANON_KEY)
+                            cleanup.setRequestProperty("Authorization", "Bearer $forwardToken")
+                            cleanup.responseCode
+                        } finally { cleanup.disconnect() }
+                    }
+                }
+                ChatApiResult(false, message = errorMessage(code, raw))
+            } else ChatApiResult(true, true)
         } catch (_: Exception) {
-            ChatApiResult(false, message = "Не удалось переслать сообщение.")
+            ChatApiResult(false, message = "Не удалось переслать сообщение или вложение.")
         }
     }
 

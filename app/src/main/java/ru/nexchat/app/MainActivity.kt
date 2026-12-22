@@ -2457,6 +2457,7 @@ private fun ChatScreen(
     var messageSearchResults by remember(chat.id) { mutableStateOf(emptyList<NexMessage>()) }
     var messageSearchStatus by remember(chat.id) { mutableStateOf("") }
     var messageSearchBusy by remember(chat.id) { mutableStateOf(false) }
+    var pollVotes by remember(chat.id) { mutableStateOf(emptyList<NexPollVote>()) }
     val displayedMessages = if (messageSearchActive) messageSearchResults else messages
     var groupRoster by remember(chat.id) { mutableStateOf(emptyList<NexGroupMember>()) }
     var typingCount by remember(chat.id) { mutableIntStateOf(0) }
@@ -2491,6 +2492,14 @@ private fun ChatScreen(
             delay(3_000L)
         }
     }
+    LaunchedEffect(chat.id, accessToken, messages.joinToString("|") { it.id }) {
+        while (true) {
+            val pollIds = messages.filter { it.messageType == "poll" }.map { it.id }
+            val result = withContext(Dispatchers.IO) { SupabaseChat.loadPollVotes(accessToken, pollIds) }
+            if (result.success) pollVotes = result.value.orEmpty()
+            delay(5_000L)
+        }
+    }
     LaunchedEffect(chat.id, accessToken, messageIdsForReactions) {
         while (true) {
             val result = withContext(Dispatchers.IO) { SupabaseChat.loadMessageReactions(accessToken, messages.map { it.id }) }
@@ -2523,6 +2532,9 @@ private fun ChatScreen(
         voiceAmplitude = 0
     }
     var selectedDeleteMessageId by remember { mutableStateOf<String?>(null) }
+    var showPollDialog by remember(chat.id) { mutableStateOf(false) }
+    var pollQuestion by remember(chat.id) { mutableStateOf("") }
+    var pollOptions by remember(chat.id) { mutableStateOf(listOf("", "")) }
     var editingMessage by remember { mutableStateOf<NexMessage?>(null) }
     var editMessageText by remember { mutableStateOf("") }
     var forwardingMessage by remember { mutableStateOf<NexMessage?>(null) }
@@ -2868,6 +2880,25 @@ private fun ChatScreen(
                         FileAttachmentBubble(message = message, outgoing = message.senderId == currentUserId) {
                             onOpenAttachment(message)
                         }
+                    } else if (message.messageType == "poll") {
+                        PollMessageBubble(
+                            message = message,
+                            votes = pollVotes.filter { it.pollMessageId == message.id },
+                            currentUserId = currentUserId,
+                            onVote = { optionIndex ->
+                                scope.launch {
+                                    val voted = withContext(Dispatchers.IO) {
+                                        SupabaseChat.castPollVote(accessToken, message.id, currentUserId, optionIndex)
+                                    }
+                                    if (voted.success) {
+                                        val refreshed = withContext(Dispatchers.IO) {
+                                            SupabaseChat.loadPollVotes(accessToken, messages.filter { it.messageType == "poll" }.map { it.id })
+                                        }
+                                        if (refreshed.success) pollVotes = refreshed.value.orEmpty()
+                                    } else recordNotice = voted.message
+                                }
+                            }
+                        )
                     } else {
                         Text(
                             message.body,
@@ -3067,6 +3098,7 @@ private fun ChatScreen(
             IconButton(onClick = { requestVideoMessage() }, enabled = !recording) {
                 Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent)
             }
+            IconButton(onClick = { showPollDialog = true }, enabled = !recording) { Text("📊", fontSize = 19.sp) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
             IconButton(
@@ -3084,6 +3116,52 @@ private fun ChatScreen(
             }
         }
     }
+    if (showPollDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showPollDialog = false },
+            title = { Text("Новый опрос") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = pollQuestion, onValueChange = { pollQuestion = it.take(300) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("Вопрос") }, singleLine = false)
+                    pollOptions.forEachIndexed { index, option ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(value = option,
+                                onValueChange = { value -> pollOptions = pollOptions.toMutableList().also { it[index] = value.take(120) } },
+                                modifier = Modifier.weight(1f), label = { Text("Вариант ${index + 1}") }, singleLine = true)
+                            if (pollOptions.size > 2) IconButton(onClick = { pollOptions = pollOptions.filterIndexed { i, _ -> i != index } }) {
+                                Icon(Icons.Default.Close, "Удалить вариант", tint = Muted)
+                            }
+                        }
+                    }
+                    TextButton(onClick = { if (pollOptions.size < 10) pollOptions = pollOptions + "" }, enabled = pollOptions.size < 10) {
+                        Text("＋ Добавить вариант", color = Cyan)
+                    }
+                    Text("Один голос на участника. Голос можно изменить.", color = Muted, fontSize = 11.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val question = pollQuestion.trim()
+                    val options = pollOptions.map { it.trim() }
+                    if (question.length < 2 || options.size !in 2..10 || options.any { it.isBlank() } ||
+                        options.distinctBy { it.lowercase() }.size != options.size) {
+                        recordNotice = "Заполни вопрос и все разные варианты ответа."
+                    } else {
+                        showPollDialog = false
+                        scope.launch {
+                            val created = withContext(Dispatchers.IO) {
+                                SupabaseChat.createPoll(accessToken, chat.id, currentUserId, question, options)
+                            }
+                            recordNotice = if (created.success) "Опрос отправлен." else created.message
+                            if (created.success) { pollQuestion = ""; pollOptions = listOf("", "") }
+                        }
+                    }
+                }) { Text("Отправить") }
+            },
+            dismissButton = { TextButton(onClick = { showPollDialog = false }) { Text("Отмена") } }
+        )
+    }
     if (showVideoRecorder) {
         VideoMessageRecorder(
             onClose = { showVideoRecorder = false },
@@ -3093,6 +3171,42 @@ private fun ChatScreen(
                 onAttach(uri)
             }
         )
+    }
+}
+
+@Composable
+private fun PollMessageBubble(message: NexMessage, votes: List<NexPollVote>, currentUserId: String, onVote: (Int) -> Unit) {
+    val parsed = remember(message.id, message.body) { runCatching { org.json.JSONObject(message.body) }.getOrNull() }
+    val question = parsed?.optString("question").orEmpty().ifBlank { "Опрос" }
+    val options = remember(message.id, message.body) {
+        val array = parsed?.optJSONArray("options") ?: org.json.JSONArray()
+        (0 until array.length()).map { array.optString(it) }
+    }
+    val selected = votes.firstOrNull { it.userId == currentUserId }?.optionIndex
+    val total = votes.size
+    Column(Modifier.widthIn(max = 310.dp).clip(RoundedCornerShape(18.dp))
+        .liquidGlass(RoundedCornerShape(18.dp)).padding(13.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("📊 ОПРОС", color = Cyan, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+        Text(question, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+        options.forEachIndexed { index, option ->
+            val count = votes.count { it.optionIndex == index }
+            val percent = if (total == 0) 0 else count * 100 / total
+            Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                .background(if (selected == index) Color(0x443D8BFF) else Panel)
+                .clickable { onVote(index) }.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(if (selected == index) "● " else "○ ", color = Cyan)
+                    Text(option, color = Color.White, modifier = Modifier.weight(1f), fontSize = 13.sp)
+                    if (total > 0) Text("$percent% · $count", color = Muted, fontSize = 10.sp)
+                }
+                if (total > 0) androidx.compose.material3.LinearProgressIndicator(
+                    progress = percent / 100f,
+                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp).height(3.dp),
+                    color = Cyan, trackColor = Color.White.copy(alpha = 0.12f)
+                )
+            }
+        }
+        Text("$total голосов · нажми, чтобы проголосовать или изменить ответ", color = Muted, fontSize = 10.sp)
     }
 }
 
