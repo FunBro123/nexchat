@@ -18,5 +18,5 @@ test('admin rate-limit migration stores failed attempts without raising on inval
   assert.match(migration, /interval '15 minutes'/);
   assert.match(migration, /RETURN false/);
   assert.match(migration, /CREATE OR REPLACE FUNCTION public\.admin_authenticate/);
-  assert.match(migration, /IF NOT private\.require_admin_password\(p_password\) THEN\s+RETURN;/);
+  assert.match(migration, /IF NOT private\.verify_admin_password_throttled\(p_password\) THEN\s+RETURN;/);
 });
