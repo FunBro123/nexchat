@@ -14,7 +14,7 @@ data class NexUser(val id: String, val email: String)
 data class NexProfile(val username: String, val displayName: String, val avatarPath: String?, val badgeType: String? = null, val badgeLabel: String? = null, val badgePlatform: String? = null)
 data class NexSearchUser(val username: String, val displayName: String, val avatarUrl: String?, val isOnline: Boolean = false, val badgeType: String? = null, val badgeLabel: String? = null, val badgePlatform: String? = null)
 data class NexAdminProfile(val id: String, val username: String, val displayName: String, val badgeType: String?, val badgeLabel: String?, val badgePlatform: String?)
-data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null, val peerUserId: String? = null, val isOnline: Boolean = false)
+data class NexChat(val id: String, val title: String, val isGroup: Boolean, val updatedAt: String, val avatarUrl: String? = null, val peerUserId: String? = null, val isOnline: Boolean = false, val isArchived: Boolean = false, val folderName: String? = null)
 data class NexGroupMember(val userId: String, val username: String, val displayName: String, val isAdmin: Boolean)
 data class NexCallSignal(val id: String, val callId: String, val chatId: String, val fromUserId: String, val toUserId: String, val signalType: String, val payload: JSONObject, val createdAt: String)
 data class NexGroupCallParticipant(
@@ -876,9 +876,29 @@ object SupabaseChat {
                 updatedAt = chat.safeString("last_message_at").ifBlank { chat.safeString("created_at") }
             )
         }.distinctBy { it.id }.sortedByDescending { it.updatedAt }
+        // Load per-user archive/folder preferences. RLS limits rows to this user.
+        val (preferencesCode, preferencesRaw) = request(
+            "GET",
+            "/rest/v1/chat_preferences?select=chat_id,is_archived,folder_name&user_id=eq.$uid",
+            accessToken
+        )
+        val preferences = if (preferencesCode in 200..299) {
+            val rows = JSONArray(preferencesRaw)
+            (0 until rows.length()).mapNotNull { index ->
+                val item = rows.optJSONObject(index) ?: return@mapNotNull null
+                val chatId = item.safeString("chat_id")
+                if (chatId.isBlank()) null else chatId to (
+                    item.optBoolean("is_archived") to item.safeString("folder_name").takeIf { it.isNotBlank() && it != "null" }
+                )
+            }.toMap()
+        } else emptyMap()
+        val organizedChats = chats.map { chat ->
+            val preference = preferences[chat.id]
+            chat.copy(isArchived = preference?.first ?: false, folderName = preference?.second)
+        }
         // Resolve private avatars for direct-chat peers in two batched queries.
-        val chatIds = chats.filterNot { it.isGroup }.map { it.id }.distinct()
-        if (chatIds.isEmpty()) return ChatApiResult(true, chats)
+        val chatIds = organizedChats.filterNot { it.isGroup }.map { it.id }.distinct()
+        if (chatIds.isEmpty()) return ChatApiResult(true, organizedChats)
         val idsParam = chatIds.joinToString(",") { it }
         val (membersCode, membersRaw) = request(
             "GET", "/rest/v1/chat_members?select=chat_id,user_id&chat_id=in.($idsParam)&user_id=neq.$uid", accessToken
@@ -918,7 +938,7 @@ object SupabaseChat {
             val peerId = item.safeString("id")
             if (peerId.isBlank()) null else peerId to item.safeString("last_seen_at")
         }.toMap()
-        val withAvatars = chats.map { chat ->
+        val withAvatars = organizedChats.map { chat ->
             val peerId = peerByChat[chat.id]
             val resolvedTitle = if (!chat.isGroup && peerId != null) {
                 profileByUser[peerId]?.takeIf { it.isNotBlank() } ?: chat.title
@@ -937,6 +957,22 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось загрузить список чатов.")
         }
     }
+    fun saveChatOrganization(accessToken: String, userId: String, chatId: String, isArchived: Boolean, folderName: String?): ChatApiResult<Boolean> {
+        return try {
+            val cleanFolder = folderName?.trim()?.takeIf { it.isNotEmpty() }
+            if (userId.isBlank() || chatId.isBlank() || (cleanFolder != null && (cleanFolder.length > 32 || cleanFolder.any { it.isISOControl() }))) {
+                return ChatApiResult(false, message = "Название папки должно содержать от 1 до 32 обычных символов.")
+            }
+            val payload = JSONObject().put("user_id", userId).put("chat_id", chatId)
+                .put("is_archived", isArchived).put("folder_name", cleanFolder ?: JSONObject.NULL).toString()
+            val (code, raw) = request("POST", "/rest/v1/chat_preferences?on_conflict=user_id,chat_id", accessToken,
+                payload, "resolution=merge-duplicates,return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось сохранить папку или архив чата.")
+        }
+    }
+
     fun loadNewMessages(accessToken: String, chatId: String, after: NexMessage): ChatApiResult<List<NexMessage>> {
         return try {
             val id = URLEncoder.encode(chatId, "UTF-8")

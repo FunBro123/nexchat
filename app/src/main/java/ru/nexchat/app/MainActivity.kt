@@ -768,6 +768,18 @@ private fun NexChatApp() {
                     onCalls = { page = "calls" },
                     onCommunities = { page = "communities" },
                     onStories = { page = "stories" },
+                    onSetChatOrganization = { chat, archived, folder ->
+                        val active = session
+                        if (active != null) scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                SupabaseChat.saveChatOrganization(active.accessToken, userId, chat.id, archived, folder)
+                            }
+                            if (saved.success) {
+                                val refreshed = withContext(Dispatchers.IO) { SupabaseChat.listChats(active.accessToken, userId) }
+                                if (refreshed.success) chats = visibleChats(refreshed.value.orEmpty())
+                            } else notice = saved.message
+                        }
+                    },
                     onProfile = {
                         page = "profile"
                         profileNotice = ""
@@ -1837,8 +1849,23 @@ private fun LoginScreen(
 private fun HomeScreen(
     chats: List<NexChat>, onNewChat: () -> Unit, onNewGroup: () -> Unit,
     onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit, onCalls: () -> Unit,
-    onCommunities: () -> Unit, onStories: () -> Unit
+    onCommunities: () -> Unit, onStories: () -> Unit,
+    onSetChatOrganization: (NexChat, Boolean, String?) -> Unit
 ) {
+    var selectedFilter by remember { mutableStateOf("all") }
+    var folderDialogChat by remember { mutableStateOf<NexChat?>(null) }
+    var folderDraft by remember { mutableStateOf("") }
+    val folderNames = chats.mapNotNull { it.folderName }.distinct().sorted()
+    val shownChats = chats.filter { chat ->
+        when {
+            selectedFilter == "all" -> !chat.isArchived
+            selectedFilter == "archive" -> chat.isArchived
+            selectedFilter == "personal" -> !chat.isArchived && !chat.isGroup
+            selectedFilter == "groups" -> !chat.isArchived && chat.isGroup
+            selectedFilter.startsWith("folder:") -> !chat.isArchived && chat.folderName == selectedFilter.removePrefix("folder:")
+            else -> !chat.isArchived
+        }
+    }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp).liquidGlass(RoundedCornerShape(22.dp)).padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -1854,6 +1881,14 @@ private fun HomeScreen(
         TextButton(onClick = onNewGroup, modifier = Modifier.padding(start = 14.dp)) { Text("＋ Создать группу", color = Cyan) }
         TextButton(onClick = onCommunities, modifier = Modifier.padding(start = 14.dp)) { Text("◈ Сообщества и каналы", color = Cyan) }
         TextButton(onClick = onStories, modifier = Modifier.padding(start = 14.dp)) { Text("◉ Истории", color = Cyan) }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("all" to "Все", "personal" to "Личные", "groups" to "Группы", "archive" to "Архив").forEach { (key, label) ->
+                FilterChip(selected = selectedFilter == key, onClick = { selectedFilter = key }, label = { Text(label) })
+            }
+            folderNames.forEach { folder ->
+                FilterChip(selected = selectedFilter == "folder:$folder", onClick = { selectedFilter = "folder:$folder" }, label = { Text(folder) })
+            }
+        }
         if (chats.isEmpty()) {
             Column(Modifier.fillMaxWidth().weight(1f).padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(Icons.Default.ChatBubble, null, tint = Accent, modifier = Modifier.size(48.dp))
@@ -1864,7 +1899,7 @@ private fun HomeScreen(
             }
         } else {
             LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 12.dp)) {
-                items(chats, key = { it.id }) { chat ->
+                items(shownChats, key = { it.id }) { chat ->
                     Row(
                         Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 5.dp).liquidGlass(RoundedCornerShape(18.dp)).clickable { onOpenChat(chat) }.padding(horizontal = 12.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1876,12 +1911,34 @@ private fun HomeScreen(
                                 val timeLabel = chatTimeLabel(chat.updatedAt)
                                 if (timeLabel.isNotBlank()) Text(timeLabel, color = Muted, fontSize = 10.sp)
                             }
-                            Text(if (chat.isGroup) "Групповой чат" else if (chat.isOnline) "● В сети" else "○ Не в сети", color = if (chat.isOnline && !chat.isGroup) Green else Muted, fontSize = 12.sp)
+                            Text(listOf(if (chat.isGroup) "Групповой чат" else if (chat.isOnline) "● В сети" else "○ Не в сети", chat.folderName).filterNotNull().joinToString(" · "), color = if (chat.isOnline && !chat.isGroup) Green else Muted, fontSize = 12.sp)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(onClick = { onSetChatOrganization(chat, !chat.isArchived, chat.folderName) }) {
+                                    Text(if (chat.isArchived) "Вернуть" else "В архив", color = Cyan, fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { folderDialogChat = chat; folderDraft = chat.folderName.orEmpty() }) {
+                                    Text("Папка", color = Cyan, fontSize = 11.sp)
+                                }
+                            }
                         }
                     }
                     HorizontalDivider(color = Color(0xFF1B2638))
                 }
             }
+        }
+        if (folderDialogChat != null) {
+            AlertDialog(
+                onDismissRequest = { folderDialogChat = null },
+                title = { Text("Папка чата") },
+                text = { OutlinedTextField(value = folderDraft, onValueChange = { folderDraft = it.take(32) }, label = { Text("Название (пусто — без папки)") }, singleLine = true) },
+                confirmButton = {
+                    TextButton(onClick = {
+                        folderDialogChat?.let { onSetChatOrganization(it, it.isArchived, folderDraft.trim().takeIf(String::isNotEmpty)) }
+                        folderDialogChat = null
+                    }) { Text("Сохранить") }
+                },
+                dismissButton = { TextButton(onClick = { folderDialogChat = null }) { Text("Отмена") } }
+            )
         }
         NavigationBar(containerColor = Panel) {
             NavigationBarItem(selected = true, onClick = {}, icon = { Icon(Icons.Default.ChatBubble, null) }, label = { Text("Чаты") })
