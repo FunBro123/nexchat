@@ -22,6 +22,9 @@ test('Android can request recovery through the existing Layero/Supabase Auth pro
   const activity = fs.readFileSync('app/src/main/java/ru/nexchat/app/MainActivity.kt', 'utf8');
   assert.match(auth, /fun recoverPassword\(email: String, redirectTo: String\)/);
   assert.match(auth, /\/auth\/v1\/recover\?redirect_to=/);
+  assert.match(auth, /allowEmptySuccess: Boolean = false/);
+  assert.match(auth, /allowEmptySuccess = true/);
+  assert.match(auth, /json == null && !allowEmptySuccess/);
   assert.match(activity, /SupabaseAuth\.recoverPassword\(/);
   assert.match(activity, /Забыли пароль\?/);
 });
