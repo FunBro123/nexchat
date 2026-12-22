@@ -11,7 +11,7 @@ on:
       - "supabase/migrations/**"
       - ".github/workflows/nexchat-quality.yml"
   pull_request:
-    branches: [ "main", "feature/telegram-parity-message-actions", "feature/nexchat-message-search", "feature/nexchat-search-attachments" ]
+    branches: [ "main", "feature/telegram-parity-message-actions", "feature/nexchat-message-search", "feature/nexchat-search-attachments", "feature/nexchat-chat-organization" ]
     paths:
       - "docs/**"
       - "web/**"
