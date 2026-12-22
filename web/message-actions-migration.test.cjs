@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 
+const html = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 const migration = fs.readFileSync(
   path.join(__dirname, "..", "supabase", "migrations", "0051_message_actions_and_drafts.sql"),
   "utf8"
@@ -33,4 +34,14 @@ test("saved messages and drafts are private to the owning account", () => {
   assert.match(migration, /user_id = \(SELECT auth\.uid\(\)\)/i);
   assert.match(migration, /CREATE TABLE IF NOT EXISTS public\.chat_drafts/i);
   assert.match(migration, /GRANT SELECT, INSERT, UPDATE \(body, updated_at\), DELETE ON public\.chat_drafts TO authenticated/i);
+});
+
+test("web chat exposes reply, edit, forward, pin, save and draft actions", () => {
+  for (const action of ["reply", "edit", "forward", "pin", "save"]) {
+    assert.match(html, new RegExp('data-message-action="' + action + '"'));
+  }
+  assert.match(html, /reply_to_message_id/);
+  assert.match(html, /forwarded_from_message_id/);
+  assert.match(html, /saveChatDraft/);
+  assert.match(html, /loadChatDraft/);
 });
