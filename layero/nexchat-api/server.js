@@ -16,6 +16,12 @@ const TURN_CREDENTIAL_TTL = Math.min(Math.max(Number(process.env.NEXCHAT_TURN_CR
 const CLOUDFLARE_TURN_KEY_ID = process.env.CLOUDFLARE_TURN_KEY_ID || "";
 const CLOUDFLARE_TURN_KEY_SECRET = process.env.CLOUDFLARE_TURN_KEY_SECRET || "";
 const turnRate = new Map();
+const proxyRate = new Map();
+const RATE_WINDOW_MS = Math.max(1000, Number(process.env.NEXCHAT_RATE_WINDOW_MS || 60000));
+const API_IP_LIMIT = Math.max(1, Number(process.env.NEXCHAT_RATE_IP_LIMIT || 12000));
+const AUTH_IP_LIMIT = Math.max(1, Number(process.env.NEXCHAT_RATE_AUTH_IP_LIMIT || 180));
+const REST_SESSION_LIMIT = Math.max(1, Number(process.env.NEXCHAT_RATE_REST_LIMIT || 300));
+const STORAGE_SESSION_LIMIT = Math.max(1, Number(process.env.NEXCHAT_RATE_STORAGE_LIMIT || 60));
 
 function getClientIp(req) {
   return (req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
@@ -33,6 +39,39 @@ function allowTurnRequest(ip) {
   }
   entry.count += 1;
   return entry.count <= 30;
+}
+
+function allowRate(map, key, limit) {
+  const now = Date.now();
+  let entry = map.get(key);
+  if (!entry || now - entry.startedAt >= RATE_WINDOW_MS) {
+    entry = { startedAt: now, count: 0 };
+    map.set(key, entry);
+  }
+  entry.count += 1;
+  if (map.size > 10000) {
+    for (const [storedKey, value] of map) {
+      if (now - value.startedAt >= RATE_WINDOW_MS) map.delete(storedKey);
+    }
+  }
+  return entry.count <= limit;
+}
+
+function allowProxyRequest(req, pathname) {
+  const ip = getClientIp(req);
+  if (!allowRate(proxyRate, `ip:${ip}`, API_IP_LIMIT)) return false;
+
+  if (pathname.startsWith("/auth/v1/")) {
+    return allowRate(proxyRate, `auth:${ip}`, AUTH_IP_LIMIT);
+  }
+
+  const category = pathname.startsWith("/storage/v1/") ? "storage" : "rest";
+  const limit = category === "storage" ? STORAGE_SESSION_LIMIT : REST_SESSION_LIMIT;
+  const bearer = (req.headers.authorization || "").match(/^Bearer\\s+(.+)$/i)?.[1];
+  const fingerprint = bearer
+    ? crypto.createHash("sha256").update(bearer).digest("hex").slice(0, 24)
+    : "anonymous";
+  return allowRate(proxyRate, `${category}:${ip}:${fingerprint}`, limit);
 }
 
 async function issueTurnCredentials(req, res) {
@@ -122,7 +161,7 @@ async function issueTurnCredentials(req, res) {
 }
 const CORS_HEADERS = "authorization, apikey, content-type, prefer, x-upsert, range, x-client-info, x-supabase-api-version, accept-profile, content-profile, content-range, cache-control, x-nexchat-client";
 
-function sendJson(res, status, value) {
+function sendJson(res, status, value, extraHeaders = {}) {
   const body = JSON.stringify(value);
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -132,7 +171,8 @@ function sendJson(res, status, value) {
     "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,HEAD,OPTIONS",
     "access-control-allow-headers": CORS_HEADERS,
     "access-control-expose-headers": "content-range, x-nexchat-api",
-    "access-control-max-age": "86400"
+    "access-control-max-age": "86400",
+    ...extraHeaders
   });
   res.end(body);
 }
@@ -175,6 +215,13 @@ const server = http.createServer(async (req, res) => {
 
   if (!ALLOWED_PREFIXES.some(prefix => url.pathname.startsWith(prefix))) {
     return sendJson(res, 404, { error: "Endpoint not allowed" });
+  }
+
+  if (!allowProxyRequest(req, url.pathname)) {
+    return sendJson(res, 429, { error: "Too many requests. Please retry shortly." }, {
+      "retry-after": String(Math.ceil(RATE_WINDOW_MS / 1000)),
+      "x-nexchat-ratelimit": "exceeded"
+    });
   }
 
   const upstreamUrl = new URL(SUPABASE_ORIGIN);
