@@ -720,13 +720,19 @@ private fun NexChatApp() {
                         notice = "Пароль при регистрации должен содержать минимум 8 символов."
                     } else if (password.isBlank()) {
                         notice = "Введи пароль."
+                    } else if (isRegister) {
+                        val signupUrl = "https://nexchat-web-162f.onrender.com/?mode=register"
+                        runCatching {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(signupUrl)))
+                        }.onFailure {
+                            notice = "Не удалось открыть безопасную регистрацию. Попробуй ещё раз."
+                        }
                     } else {
                         busy = true
                         notice = ""
                         scope.launch {
                             val result = withContext(Dispatchers.IO) {
-                                if (isRegister) SupabaseAuth.signUp(cleanEmail, password)
-                                else SupabaseAuth.signIn(cleanEmail, password)
+                                SupabaseAuth.signIn(cleanEmail, password)
                             }
                             if (result.success && result.session != null) {
                                 val active = result.session
@@ -1507,6 +1513,24 @@ private fun NexChatApp() {
                             }
                         }
                     },
+                    onSignOutOtherSessions = {
+                        val active = session
+                        if (active == null) {
+                            profileNotice = "Сессия не найдена. Войди снова."
+                        } else {
+                            profileBusy = true
+                            profileNotice = "Завершаю сеансы на других устройствах…"
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    SupabaseAuth.signOutOtherSessions(active.accessToken)
+                                }
+                                profileNotice = if (result.success) {
+                                    "Все остальные сеансы завершены. Это устройство осталось подключено."
+                                } else result.message
+                                profileBusy = false
+                            }
+                        }
+                    },
                     onLogout = {
                         val tokenToRevoke = session?.accessToken
                         SessionStore.clear(context)
@@ -1790,7 +1814,7 @@ private fun LoginScreen(
         OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Пароль", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, enabled = !busy, visualTransformation = PasswordVisualTransformation())
         if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         Spacer(Modifier.height(22.dp))
-        GradientButton(if (busy) "Подожди…" else if (isRegister) "Зарегистрироваться" else "Войти", !busy, onSubmit)
+        GradientButton(if (busy) "Подожди…" else if (isRegister) "Открыть регистрацию с CAPTCHA" else "Войти", !busy, onSubmit)
         if (!isRegister) {
             TextButton(onClick = onForgotPassword, enabled = !busy) {
                 Text("Забыли пароль?", color = Cyan)
@@ -1940,6 +1964,9 @@ private fun ProfileScreen(
         )
         if (!profileValid && !busy) {
             Text("Для сохранения укажи ник длиной 3–32 символа и отображаемое имя.", color = Muted, fontSize = 11.sp)
+        }
+        TextButton(onClick = onSignOutOtherSessions, enabled = !busy) {
+            Text("Завершить сеансы на других устройствах", color = Cyan)
         }
         TextButton(onClick = onLogout, enabled = !busy) {
             Text("Выйти из аккаунта", color = Color(0xFFFF9A9A))
