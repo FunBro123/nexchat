@@ -781,6 +781,18 @@ private fun NexChatApp() {
                             } else notice = saved.message
                         }
                     },
+                    onSetChatNotifications = { chat, enabled ->
+                        val active = session
+                        if (active != null) scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                SupabaseChat.saveChatNotifications(active.accessToken, userId, chat.id, enabled)
+                            }
+                            if (saved.success) {
+                                val refreshed = withContext(Dispatchers.IO) { SupabaseChat.listChats(active.accessToken, userId) }
+                                if (refreshed.success) chats = visibleChats(refreshed.value.orEmpty())
+                            } else notice = saved.message
+                        }
+                    },
                     onProfile = {
                         page = "profile"
                         profileNotice = ""
@@ -1851,7 +1863,8 @@ private fun HomeScreen(
     chats: List<NexChat>, onNewChat: () -> Unit, onNewGroup: () -> Unit,
     onOpenChat: (NexChat) -> Unit, onProfile: () -> Unit, onCalls: () -> Unit,
     onCommunities: () -> Unit, onStories: () -> Unit,
-    onSetChatOrganization: (NexChat, Boolean, String?) -> Unit
+    onSetChatOrganization: (NexChat, Boolean, String?) -> Unit,
+    onSetChatNotifications: (NexChat, Boolean) -> Unit
 ) {
     var selectedFilter by remember { mutableStateOf("all") }
     var folderDialogChat by remember { mutableStateOf<NexChat?>(null) }
@@ -1919,6 +1932,9 @@ private fun HomeScreen(
                                 }
                                 TextButton(onClick = { folderDialogChat = chat; folderDraft = chat.folderName.orEmpty() }) {
                                     Text("Папка", color = Cyan, fontSize = 11.sp)
+                                }
+                                TextButton(onClick = { onSetChatNotifications(chat, !chat.notificationsEnabled) }) {
+                                    Text(if (chat.notificationsEnabled) "Без звука" else "Со звуком", color = if (chat.notificationsEnabled) Cyan else Color(0xFFFFC477), fontSize = 11.sp)
                                 }
                             }
                         }
