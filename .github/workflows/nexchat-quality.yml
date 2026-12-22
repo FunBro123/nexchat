@@ -53,6 +53,8 @@ jobs:
           }
           console.log('Web clients are synchronized; inline JavaScript syntax is valid.');
           NODE
+      - name: Test theme picker behavior
+        run: node --test web/theme-picker.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
