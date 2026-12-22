@@ -1,5 +1,7 @@
 package ru.nexchat.app
 
+// Chat history search is available on Android and uses the authenticated Supabase session.
+
 import android.os.Bundle
 import android.net.Uri
 import android.content.Intent
