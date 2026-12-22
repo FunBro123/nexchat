@@ -75,6 +75,8 @@ jobs:
         run: node --test web/polls.test.cjs
       - name: Test per-user bulk message hiding
         run: node --test web/message-selection.test.cjs
+      - name: Test per-chat notification preferences
+        run: node --test web/chat-notifications.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
@@ -132,12 +134,14 @@ jobs:
             +refs/heads/feature/telegram-parity-message-actions:refs/remotes/origin/feature/telegram-parity-message-actions \
             +refs/heads/feature/nexchat-chat-organization:refs/remotes/origin/feature/nexchat-chat-organization \
             +refs/heads/feature/nexchat-polls:refs/remotes/origin/feature/nexchat-polls \
-            +refs/heads/feature/nexchat-message-selection:refs/remotes/origin/feature/nexchat-message-selection
+            +refs/heads/feature/nexchat-message-selection:refs/remotes/origin/feature/nexchat-message-selection \
+            +refs/heads/feature/chat-notification-controls:refs/remotes/origin/feature/chat-notification-controls
           mkdir -p supabase/migrations
           git show origin/feature/telegram-parity-message-actions:supabase/migrations/0051_message_actions_and_drafts.sql > supabase/migrations/0051_message_actions_and_drafts.sql
           git show origin/feature/nexchat-chat-organization:supabase/migrations/0052_chat_organization.sql > supabase/migrations/0052_chat_organization.sql
           git show origin/feature/nexchat-polls:supabase/migrations/0053_polls.sql > supabase/migrations/0053_polls.sql
           git show origin/feature/nexchat-message-selection:supabase/migrations/0054_message_hidden_for_users.sql > supabase/migrations/0054_message_hidden_for_users.sql
+          git show origin/feature/chat-notification-controls:supabase/migrations/0055_chat_notification_preferences.sql > supabase/migrations/0055_chat_notification_preferences.sql
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
@@ -151,7 +155,7 @@ jobs:
           PGDATABASE: nexchat_test
         run: |
           set -o pipefail
-          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0054.sql 2>&1 | tee /tmp/migration-rls.log
+          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0055.sql 2>&1 | tee /tmp/migration-rls.log
       - name: Preserve migration test output
         if: always()
         uses: actions/upload-artifact@v4
