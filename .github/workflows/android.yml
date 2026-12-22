@@ -4,6 +4,17 @@ on:
   workflow_dispatch:
   push:
     branches: [ "main" ]
+    paths-ignore:
+      - "web/**"
+      - "docs/**"
+      - "layero/**"
+      - "supabase/migrations/**"
+      - ".github/workflows/nexchat-quality.yml"
+      - ".github/workflows/nexchat-api-check.yml"
+      - ".github/workflows/group-calls-check.yml"
+      - ".github/workflows/web-config.yml"
+      - ".github/workflows/web-pages.yml"
+      - ".github/workflows/android.yml"
 
 permissions:
   contents: write
