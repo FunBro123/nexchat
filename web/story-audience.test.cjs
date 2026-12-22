@@ -12,6 +12,10 @@ const hardeningMigration = fs.readFileSync(
   path.join(__dirname, "..", "supabase", "migrations", "0047_harden_story_audience_rpc.sql"),
   "utf8"
 );
+const rowHardeningMigration = fs.readFileSync(
+  path.join(__dirname, "..", "supabase", "migrations", "0048_harden_storage_and_row_updates.sql"),
+  "utf8"
+);
 
 test("web story publication sends story and audience through one database RPC", () => {
   const start = html.indexOf("$('story-publish').onclick=async()=>{");
@@ -33,11 +37,25 @@ test("atomic story RPC validates the caller and inserts both records in one tran
   assert.match(migration, /INSERT INTO public\.story_audience_users/i);
 });
 
-test("story audience hardening blocks direct contacts-except inserts", () => {
+test("contacts-except stories fail closed until exclusion rows exist", () => {
+  assert.match(hardeningMigration, /CREATE OR REPLACE FUNCTION private\.can_view_story/i);
   assert.match(hardeningMigration, /SECURITY DEFINER/i);
   assert.match(hardeningMigration, /auth\.uid\(\)/);
-  assert.match(hardeningMigration, /DROP POLICY IF EXISTS stories_insert_own/i);
-  assert.match(hardeningMigration, /audience <> 'contacts_except'/i);
-  assert.match(hardeningMigration, /REVOKE ALL ON FUNCTION[\s\S]*FROM PUBLIC, anon/i);
-  assert.match(hardeningMigration, /GRANT EXECUTE ON FUNCTION[\s\S]*TO authenticated/i);
+  const contactsExcept = hardeningMigration.slice(hardeningMigration.indexOf("s.audience = 'contacts_except'"));
+  assert.match(contactsExcept, /EXISTS \([\s\S]*story_audience_users[\s\S]*included = false[\s\S]*NOT EXISTS/i);
+});
+
+test("chat media uploads are bound to the authenticated member folder", () => {
+  assert.match(rowHardeningMigration, /bucket_id = 'chat-media'/i);
+  assert.match(rowHardeningMigration, /storage\.foldername\(objects\.name\)\)\[2\] = \(SELECT auth\.uid\(\)\)::text/i);
+});
+
+test("group call participant updates cannot rewrite row identity or call linkage", () => {
+  assert.match(rowHardeningMigration, /REVOKE UPDATE ON TABLE public\.group_call_participants FROM PUBLIC, anon, authenticated/i);
+  assert.match(rowHardeningMigration, /GRANT UPDATE \(status, joined_at, left_at\)[\s\S]*TO authenticated/i);
+});
+
+test("story view updates preserve the viewer's audience access", () => {
+  assert.match(rowHardeningMigration, /DROP POLICY IF EXISTS story_views_update_own/i);
+  assert.match(rowHardeningMigration, /private\.can_view_story\(story_id, \(SELECT auth\.uid\(\)\)\)/i);
 });
