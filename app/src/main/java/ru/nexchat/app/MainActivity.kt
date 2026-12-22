@@ -1793,7 +1793,7 @@ private fun LoginScreen(
         Text("Бесплатный вход по электронной почте", color = Muted, fontSize = 13.sp, modifier = Modifier.padding(top = 9.dp, bottom = 22.dp))
         OutlinedTextField(email, onEmail, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Электронная почта", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email), singleLine = true, enabled = !busy)
         Spacer(Modifier.height(12.dp))
-        OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Пароль (минимум 8 символов)", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, enabled = !busy, visualTransformation = PasswordVisualTransformation())
+        OutlinedTextField(password, onPassword, modifier = Modifier.fillMaxWidth(), placeholder = { Text("Пароль", color = Muted) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password), singleLine = true, enabled = !busy, visualTransformation = PasswordVisualTransformation())
         if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         Spacer(Modifier.height(22.dp))
         GradientButton(if (busy) "Подожди…" else if (isRegister) "Зарегистрироваться" else "Войти", !busy, onSubmit)
