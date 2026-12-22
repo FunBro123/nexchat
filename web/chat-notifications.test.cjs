@@ -12,6 +12,7 @@ const migration = fs.readFileSync(path.join(root, 'supabase/migrations/0055_chat
 test('per-chat notification preference is loaded and defaults to enabled', () => {
   assert.ok(web.includes("from('chat_preferences').select('chat_id,is_archived,folder_name,notifications_enabled')"));
   assert.match(web, /notifications_enabled:p\?\.notifications_enabled!==false/);
+  assert.match(web, /if\(preferencesError&&\/notifications_enabled\|column\/i\.test/);
   assert.match(androidChat, /notificationsEnabled: Boolean = true/);
   assert.match(androidChat, /notifications_enabled/);
 });
