@@ -45,3 +45,10 @@ test("web chat exposes reply, edit, forward, pin, save and draft actions", () =>
   assert.match(html, /saveChatDraft/);
   assert.match(html, /loadChatDraft/);
 });
+
+test("reply and forward references cannot cross inaccessible chat boundaries", () => {
+  assert.match(migration, /validate_message_action_references/i);
+  assert.match(migration, /referenced_chat <> NEW\.chat_id/i);
+  assert.match(migration, /public\.is_chat_member\(referenced_chat\)/i);
+  assert.match(migration, /BEFORE INSERT OR UPDATE OF reply_to_message_id, forwarded_from_message_id, chat_id/i);
+});
