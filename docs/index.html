@@ -437,7 +437,13 @@ function initThemePicker(){
  if(!['light','dark','system'].includes(saved))saved='system';
  function apply(mode){
   const dark=mode==='dark'||(mode==='system'&&media.matches);
-  document.documentElement.dataset.theme=dark?'dark':'light';
+  const root=document.documentElement;
+  root.dataset.theme=dark?'dark':'light';
+  root.style.colorScheme=dark?'dark':'light';
+  const palette=dark
+   ?{'--bg':'#090711','--panel':'#141020','--panel2':'#1c1730','--line':'#302642','--muted':'#a49ab8','--text':'#f7f3ff','--purple':'#8a5cff','--purple2':'#633de0','--green':'#65e2b0','--danger':'#ff718d'}
+   :{'--bg':'#f4f7fc','--panel':'#ffffff','--panel2':'#eef3fb','--line':'#dbe4f0','--muted':'#64748b','--text':'#172338','--purple':'#7652d6','--purple2':'#5b3cc4','--green':'#13865e','--danger':'#d94864'};
+  Object.entries(palette).forEach(([name,value])=>root.style.setProperty(name,value));
   pickers.forEach(p=>{p.value=mode});
   const meta=document.querySelector('meta[name="theme-color"]');
   if(meta)meta.content=dark?'#0b1020':'#f7f9fc';
