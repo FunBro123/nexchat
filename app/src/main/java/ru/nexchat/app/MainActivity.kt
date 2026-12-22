@@ -1902,6 +1902,7 @@ private fun ProfileScreen(
     notice: String,
     busy: Boolean,
     onSave: () -> Unit,
+    onSignOutOtherSessions: () -> Unit,
     onLogout: () -> Unit,
     onBack: () -> Unit
 ) {
