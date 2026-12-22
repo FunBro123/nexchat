@@ -998,6 +998,39 @@ object SupabaseChat {
         ChatApiResult(false, message = "Не удалось загрузить сообщения.")
         }
     }
+    fun searchMessages(accessToken: String, chatId: String, query: String): ChatApiResult<List<NexMessage>> {
+        return try {
+            val clean = query.trim()
+            if (clean.length < 2) return ChatApiResult(false, message = "Введите минимум 2 символа для поиска.")
+            if (clean.length > 120 || chatId.isBlank()) return ChatApiResult(false, message = "Некорректный запрос поиска.")
+            // Escape PostgREST/SQL LIKE metacharacters so the user's text is treated literally.
+            val literal = clean.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_").replace("*", "\\*")
+            val filter = URLEncoder.encode("ilike.*$literal*", "UTF-8")
+            val id = URLEncoder.encode(chatId, "UTF-8")
+            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id&chat_id=eq.$id&body=$filter&order=created_at.desc,id.desc&limit=100"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val array = JSONArray(raw)
+            val rows = (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                NexMessage(
+                    item.optString("id"), item.optString("chat_id"), item.optString("sender_id"),
+                    item.optString("body"), item.optString("created_at"), item.optString("message_type", "text"),
+                    item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
+                    item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
+                    item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
+                    item.optLong("attachment_size").takeIf { it > 0 },
+                    item.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
+                    item.optString("reply_to_message_id").takeIf { it.isNotBlank() && it != "null" },
+                    item.optString("forwarded_from_message_id").takeIf { it.isNotBlank() && it != "null" }
+                )
+            }
+            ChatApiResult(true, rows.reversed())
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось выполнить поиск сообщений.")
+        }
+    }
+
     fun markMessagesRead(accessToken: String, userId: String, messageIds: List<String>): ChatApiResult<Boolean> {
         return try {
             if (userId.isBlank()) return ChatApiResult(false, message = "Не удалось определить пользователя.")
