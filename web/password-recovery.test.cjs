@@ -26,6 +26,10 @@ test('web password recovery UI and Supabase flow are present and synchronized', 
     'client.auth.updateUser({password})',
     'mode=reset-password',
     "params.get('mode')==='request-reset'",
+    "params.get('mode')==='register'",
+    'registerFromAndroid',
+    "client.auth.signOut({scope:'others'})",
+    "client.auth.signOut({scope:'local'})",
   ]) assert.ok(web.includes(token), 'Missing password recovery integration: ' + token);
 });
 
@@ -38,4 +42,9 @@ test('Android opens the web recovery form so Supabase CAPTCHA can be completed',
   assert.doesNotMatch(activity, /email=/);
   assert.match(activity, /context\.startActivity\(Intent\(Intent\.ACTION_VIEW/);
   assert.match(activity, /Забыли пароль\?/);
+  assert.match(activity, /mode=register/);
+  assert.doesNotMatch(activity, /SupabaseAuth\.signUp\(/);
+  assert.match(activity, /onSignOutOtherSessions/);
+  assert.match(auth, /scope=others/);
+  assert.match(auth, /scope=local/);
 });
