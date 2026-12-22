@@ -466,13 +466,19 @@ async function runMessageSearch(){
  if(query.length<2){status.textContent='Введите минимум 2 символа для поиска.';status.classList.remove('hidden');return}
  $('message-search-run').disabled=true;status.textContent='Ищем сообщения…';status.classList.remove('hidden');
  try{
-  const {data,error}=await client.from('messages').select('id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id').eq('chat_id',activeChat.id).ilike('body','%'+query.replaceAll('%','\\%').replaceAll('_','\\_')+'%').order('created_at',{ascending:false}).limit(100);
-  if(error)throw error;
-  const rows=(data||[]).reverse();messageCache=new Map(rows.map(m=>[m.id,m]));
+  const select='id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id';
+  const pattern='%'+query.replaceAll('%','\\%').replaceAll('_','\\_')+'%';
+  const [bodyResult,fileResult]=await Promise.all([
+   client.from('messages').select(select).eq('chat_id',activeChat.id).ilike('body',pattern).order('created_at',{ascending:false}).limit(100),
+   client.from('messages').select(select).eq('chat_id',activeChat.id).ilike('attachment_name',pattern).order('created_at',{ascending:false}).limit(100)
+  ]);
+  if(bodyResult.error)throw bodyResult.error;if(fileResult.error)throw fileResult.error;
+  const merged=new Map();for(const m of [...(bodyResult.data||[]),...(fileResult.data||[])])merged.set(m.id,m);
+  const rows=[...merged.values()].sort((a,b)=>new Date(a.created_at)-new Date(b.created_at)).slice(-100);messageCache=new Map(rows.map(m=>[m.id,m]));
   $('messages').innerHTML='';
   if(!rows.length){$('messages').innerHTML='<div class="empty">Ничего не найдено.</div>';status.textContent='Результатов: 0';return}
   for(const m of rows)await renderMessage(m);
-  status.textContent='Найдено: '+rows.length+' · показаны последние совпадения';
+  status.textContent='Найдено: '+rows.length+' · текст и названия файлов';
   $('messages').scrollTop=0;
  }catch(error){status.textContent='Ошибка поиска: '+(error.message||'не удалось выполнить запрос')}
  finally{$('message-search-run').disabled=false}

@@ -14,13 +14,15 @@ test("web and GitHub Pages clients include the same message search interface", (
   for (const token of ["message-search-toggle", "message-search-input", "message-search-run", "runMessageSearch"]) {
     assert.ok(web.includes(token), "missing web search feature token: " + token);
   }
-  assert.match(web, /\.eq\('chat_id',activeChat\.id\)\.ilike\('body'/);
+  assert.match(web, /\.eq\('chat_id',activeChat\.id\)\.ilike\('body',pattern\)/);
+  assert.match(web, /\.ilike\('attachment_name',pattern\)/);
   assert.match(web, /\.limit\(100\)/);
 });
 
-test("Android exposes authenticated per-chat message search and renders its results", () => {
+test("Android exposes authenticated per-chat message and attachment search", () => {
   assert.match(androidApi, /fun searchMessages\(accessToken: String, chatId: String, query: String\)/);
-  assert.match(androidApi, /chat_id=eq\.\$id&body=\$filter/);
+  assert.match(androidApi, /chat_id=eq\.\$id/);
+  assert.match(androidApi, /attachment_name=\$fileFilter/);
   assert.match(androidUi, /SupabaseChat\.searchMessages\(accessToken, chat\.id, messageSearchQuery\)/);
   assert.match(androidUi, /items\(displayedMessages, key = \{ it\.id \}\)/);
   assert.match(androidUi, /Поиск по сообщениям/);
