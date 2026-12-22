@@ -62,7 +62,7 @@ jobs:
       - name: Commit generated public config
         run: |
           set -euo pipefail
-          git add web/config.js
+          git add web/config.js docs/config.js
           if git diff --cached --quiet -- web/config.js; then
             echo "Public config is already up to date."
             exit 0
