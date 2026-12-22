@@ -903,7 +903,7 @@ object SupabaseChat {
         val (membersCode, membersRaw) = request(
             "GET", "/rest/v1/chat_members?select=chat_id,user_id&chat_id=in.($idsParam)&user_id=neq.$uid", accessToken
         )
-        if (membersCode !in 200..299) return ChatApiResult(true, chats)
+        if (membersCode !in 200..299) return ChatApiResult(true, organizedChats)
         val members = JSONArray(membersRaw)
         val peerByChat = (0 until members.length()).mapNotNull { i ->
             val item = members.optJSONObject(i) ?: return@mapNotNull null
