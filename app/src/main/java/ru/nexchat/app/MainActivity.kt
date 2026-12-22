@@ -698,13 +698,34 @@ private fun NexChatApp() {
             when (page) {
                 "login" -> LoginScreen(
                     email, { email = it }, password, { password = it },
-                    isRegister, { isRegister = it }, busy, notice
+                    isRegister, { isRegister = it }, busy, notice,
+                    onForgotPassword = {
+                        val cleanEmail = email.trim()
+                        if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
+                            notice = "Сначала введи адрес электронной почты."
+                        } else {
+                            busy = true
+                            notice = "Отправляем ссылку для восстановления…"
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    SupabaseAuth.recoverPassword(
+                                        cleanEmail,
+                                        "https://nexchat-web-162f.onrender.com/?mode=reset-password"
+                                    )
+                                }
+                                notice = result.message
+                                busy = false
+                            }
+                        }
+                    }
                 ) {
                     val cleanEmail = email.trim()
                     if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
                         notice = "Введи корректный адрес электронной почты."
-                    } else if (password.length < 8) {
-                        notice = "Пароль должен содержать минимум 8 символов."
+                    } else if (isRegister && password.length < 8) {
+                        notice = "Пароль при регистрации должен содержать минимум 8 символов."
+                    } else if (password.isBlank()) {
+                        notice = "Введи пароль."
                     } else {
                         busy = true
                         notice = ""
@@ -1752,7 +1773,9 @@ private fun LoginScreen(
     email: String, onEmail: (String) -> Unit,
     password: String, onPassword: (String) -> Unit,
     isRegister: Boolean, onMode: (Boolean) -> Unit,
-    busy: Boolean, notice: String, onSubmit: () -> Unit
+    busy: Boolean, notice: String,
+    onForgotPassword: () -> Unit,
+    onSubmit: () -> Unit
 ) {
     Column(
         Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 26.dp),
@@ -1774,6 +1797,11 @@ private fun LoginScreen(
         if (notice.isNotBlank()) Text(notice, color = Color(0xFFFFC477), fontSize = 11.sp, modifier = Modifier.fillMaxWidth().padding(top = 12.dp))
         Spacer(Modifier.height(22.dp))
         GradientButton(if (busy) "Подожди…" else if (isRegister) "Зарегистрироваться" else "Войти", !busy, onSubmit)
+        if (!isRegister) {
+            TextButton(onClick = onForgotPassword, enabled = !busy) {
+                Text("Забыли пароль?", color = Cyan)
+            }
+        }
         TextButton(onClick = { onMode(!isRegister) }, enabled = !busy) {
             Text(if (isRegister) "Уже есть аккаунт? Войти" else "Нет аккаунта? Зарегистрироваться", color = Cyan)
         }
