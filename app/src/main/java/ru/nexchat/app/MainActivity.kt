@@ -704,17 +704,11 @@ private fun NexChatApp() {
                         if (!android.util.Patterns.EMAIL_ADDRESS.matcher(cleanEmail).matches()) {
                             notice = "Сначала введи адрес электронной почты."
                         } else {
-                            busy = true
-                            notice = "Отправляем ссылку для восстановления…"
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    SupabaseAuth.recoverPassword(
-                                        cleanEmail,
-                                        "https://nexchat-web-162f.onrender.com/?mode=reset-password"
-                                    )
-                                }
-                                notice = result.message
-                                busy = false
+                            val recoveryUrl = "https://nexchat-web-162f.onrender.com/?mode=request-reset&email=" + Uri.encode(cleanEmail)
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(recoveryUrl)))
+                            }.onFailure {
+                                notice = "Не удалось открыть страницу восстановления. Попробуй ещё раз."
                             }
                         }
                     }
