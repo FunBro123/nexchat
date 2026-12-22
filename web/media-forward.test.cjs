@@ -7,6 +7,7 @@ const api = fs.readFileSync(path.join(root, "app", "src", "main", "java", "ru", 
 const android = fs.readFileSync(path.join(root, "app", "src", "main", "java", "ru", "nexchat", "app", "MainActivity.kt"), "utf8");
 const web = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 const docs = fs.readFileSync(path.join(root, "docs", "index.html"), "utf8");
+const mediaStoragePolicy = fs.readFileSync(path.join(root, "supabase", "migrations", "0006_chat_media.sql"), "utf8");
 const storagePolicy = fs.readFileSync(path.join(root, "supabase", "migrations", "0048_harden_storage_and_row_updates.sql"), "utf8");
 
 test("Android media forwarding copies into the destination chat and records attribution", () => {
@@ -31,7 +32,7 @@ test("Web media forwarding copies storage objects and cleans up on message inser
 });
 
 test("storage policies require membership in both source and destination chats", () => {
-  assert.match(storagePolicy, /CREATE POLICY "Chat members read media"[\s\S]*?cm\.chat_id::text = \(storage\.foldername\(name\)\)\[1\]/i);
+  assert.match(mediaStoragePolicy, /CREATE POLICY "Chat members read media"[\s\S]*?cm\.chat_id::text = \(storage\.foldername\(name\)\)\[1\]/i);
   assert.match(storagePolicy, /CREATE POLICY "Chat members upload own media"[\s\S]*?cm\.chat_id::text = \(storage\.foldername\(objects\.name\)\)\[1\]/i);
   assert.match(storagePolicy, /\(storage\.foldername\(objects\.name\)\)\[2\] = \(SELECT auth\.uid\(\)\)::text/i);
 });
