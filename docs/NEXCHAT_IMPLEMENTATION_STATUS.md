@@ -1,30 +1,48 @@
 # NEXCHAT implementation status
 
-This document tracks the cross-platform feature packets currently prepared for review. It does not imply that any database migration has been applied or that a production release has been deployed.
+Updated 2026-12-22. This file separates what is merged and deployed from what still needs fresh verification.
 
-## Prepared pull requests
+## Production and database
 
-| PR | Scope | Current status |
-|---|---|---|
-| #16 | Message replies, editing, text forwarding, pins, saved messages, drafts, Android action menu | Ready for review; quality gate and Android build passed |
-| #17 | Search message text in the current chat (Android + Web) | Ready for review; quality gate and Android build passed |
-| #18 | Search attachment filenames (Android + Web) | Ready for review; quality gate and Android build passed |
-| #19 | Per-user chat archive and folders (Android + Web) | Ready for review; quality gate and Android build passed |
-| #20 | Single-choice polls and media forwarding (Android + Web) | Ready for review; rebase and storage-path validation added; latest CI must pass before merge |
+- PR #22 added the disposable PostgreSQL/RLS regression gate and is merged into `main`.
+- PR #16 (message actions and drafts) is merged into `main`.
+- The production Supabase project has migration records for 0051–0054:
+  - message actions, reply/forward references, pins, saved messages and drafts;
+  - per-user archive/folder preferences;
+  - poll validation and votes;
+  - per-user message hiding.
+- All six feature tables were rechecked after migration and have RLS enabled.
+- The disposable PostgreSQL test suite passed for migrations 0051–0054, including cross-user isolation, same-chat reply validation and poll option bounds.
+- No existing message rows, accounts or stored attachments were modified by these additive schema migrations.
 
-The PRs are stacked in dependency order. Merge only after each base PR is reviewed and merged, then re-check the next PR against the updated base.
+## Current release candidate
 
-## Release gates
+PR #23, **Complete NEXCHAT core parity features across Android and Web**, consolidates the remaining feature work on top of current `main`.
 
-- Run the full web, API, migration, and Android CI checks on the latest head commit.
-- Review all RLS policies, grants, Storage copy permissions, and migration rollback behavior.
-- Do not apply migrations to production until the review and security checks pass.
-- Do not deploy web configuration while the Layero API health/config/Auth checks fail.
-- Verify Android and Web behavior with real accounts and files before calling the features complete.
-- Keep `web/index.html` and `docs/index.html` identical.
+Included in the candidate:
+- per-chat message history search;
+- attachment filename search;
+- chat archive and personal folders;
+- single-choice polls and voting;
+- per-user bulk message hiding;
+- media forwarding support;
+- synchronized Android/Web client changes and regression tests.
 
-## Still outstanding from issue #15
+The web client files `web/index.html` and `docs/index.html` must remain byte-for-byte identical. The quality gate checks this.
 
-Scheduled delivery, dependable push notifications and incoming-call notifications, notification preferences, multiple-message selection, silent sending, mentions, hashtag/link previews, group topics and admin logs, public channel subscriptions/comments/statistics, sticker/GIF packs, shared media gallery, contact blocking/privacy controls, two-step verification, E2EE design/review, bots and mini-app sandboxing, and cross-platform call/network/audio regression remain separate implementation and verification work.
+## Verified CI/deployment results
 
-Some items depend on server-side scheduling, FCM credentials, or the Layero API becoming healthy. They must not be represented as completed by client-only UI.
+- Main-branch full quality gate after PR #16 and the RLS preflight merge: passed.
+- Main-branch Android APK build after PR #16: passed.
+- Main-branch Web deployment: passed.
+- Main-branch public Supabase configuration preparation: passed.
+- Consolidated PR #23 must pass a fresh full quality gate and Android PR build on its final head before merge.
+
+## Still required before calling NEXCHAT complete
+
+- Verify PR #23's latest CI and Android APK artifact.
+- Test two separate accounts on real Android devices and in Android↔Web combinations.
+- Verify message search, archive/folders, polls, hide-for-me, and media forwarding against production data.
+- Finish the remaining issue #15 work: scheduled/silent sending, mentions and link previews, group topics/admin log, public channel features, notification delivery/preferences, stickers/GIFs, shared media gallery, contacts/blocking/privacy controls, 2FA/device management, reviewed E2EE design, bots/mini-app isolation, and Android↔Web call/network/audio regression.
+- Review notification delivery beyond polling and enable leaked-password protection in Supabase Auth.
+- Do not call E2EE, push notifications, or cross-platform calling complete without implementation and end-to-end evidence.
