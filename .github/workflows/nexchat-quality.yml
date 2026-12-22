@@ -137,5 +137,14 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: postgres
           PGDATABASE: nexchat_test
-        run: psql -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0054.sql
+        run: |
+          set -o pipefail
+          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0054.sql 2>&1 | tee /tmp/migration-rls.log
+      - name: Preserve migration test output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: migration-rls-debug-log
+          path: /tmp/migration-rls.log
+          if-no-files-found: warn
 
