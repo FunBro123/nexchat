@@ -48,7 +48,10 @@ data class NexMessage(
     val attachmentPath: String? = null,
     val attachmentName: String? = null,
     val attachmentMime: String? = null,
-    val attachmentSize: Long? = null
+    val attachmentSize: Long? = null,
+    val editedAt: String? = null,
+    val replyToMessageId: String? = null,
+    val forwardedFromMessageId: String? = null
 )
 data class NexMessageReceipt(
     val messageId: String,
@@ -843,7 +846,10 @@ object SupabaseChat {
                 item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                 item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
                 item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
-                item.optLong("attachment_size").takeIf { it > 0 }
+                item.optLong("attachment_size").takeIf { it > 0 },
+                item.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
+                item.optString("reply_to_message_id").takeIf { it.isNotBlank() && it != "null" },
+                item.optString("forwarded_from_message_id").takeIf { it.isNotBlank() && it != "null" }
             ))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось отправить вложение.")
@@ -938,7 +944,7 @@ object SupabaseChat {
             val messageId = after.id
             val expression = "or=(created_at.gt.$timestamp,and(created_at.eq.$timestamp,id.gt.$messageId))"
             val filter = URLEncoder.encode(expression.substringAfter("="), "UTF-8")
-            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size&chat_id=eq.$id&or=$filter&order=created_at.asc,id.asc&limit=100"
+            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id&chat_id=eq.$id&or=$filter&order=created_at.asc,id.asc&limit=100"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
@@ -1057,7 +1063,7 @@ object SupabaseChat {
         }
     }
 
-    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String): ChatApiResult<NexMessage> {
+    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String, replyToMessageId: String? = null): ChatApiResult<NexMessage> {
         return try {
         val cleanMessage = message.trim()
         if (cleanMessage.isEmpty()) {
@@ -1074,8 +1080,8 @@ object SupabaseChat {
             .put("sender_id", senderId)
             .put("body", cleanMessage)
             .put("message_type", "text")
-            .toString()
-        val (code, raw) = request("POST", "/rest/v1/messages", accessToken, body, "return=representation")
+        if (!replyToMessageId.isNullOrBlank()) body.put("reply_to_message_id", replyToMessageId)
+        val (code, raw) = request("POST", "/rest/v1/messages", accessToken, body.toString(), "return=representation")
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val item = JSONArray(raw).optJSONObject(0)
             ?: return ChatApiResult(false, message = "Сервер не вернул отправленное сообщение.")
@@ -1086,6 +1092,116 @@ object SupabaseChat {
         ))
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось отправить сообщение. Проверь интернет.")
+        }
+    }
+
+
+    fun editMessage(accessToken: String, chatId: String, messageId: String, body: String): ChatApiResult<Boolean> {
+        return try {
+            val clean = body.trim()
+            if (clean.isEmpty() || clean.length > 10000) return ChatApiResult(false, message = "Текст должен содержать от 1 до 10000 символов.")
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val id = URLEncoder.encode(messageId, "UTF-8")
+            val payload = JSONObject().put("body", clean).toString()
+            val (code, raw) = request("PATCH", "/rest/v1/messages?id=eq.$id&chat_id=eq.$chat", accessToken, payload, "return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось изменить сообщение.")
+        }
+    }
+
+    fun forwardMessage(accessToken: String, targetChatId: String, senderId: String, source: NexMessage): ChatApiResult<Boolean> {
+        return try {
+            if (source.attachmentPath != null) return ChatApiResult(false, message = "Пересылка файлов пока недоступна.")
+            val payload = JSONObject()
+                .put("chat_id", targetChatId)
+                .put("sender_id", senderId)
+                .put("body", source.body)
+                .put("message_type", "text")
+                .put("forwarded_from_message_id", source.id)
+                .toString()
+            val (code, raw) = request("POST", "/rest/v1/messages", accessToken, payload, "return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось переслать сообщение.")
+        }
+    }
+
+    fun pinMessage(accessToken: String, chatId: String, messageId: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            val payload = JSONObject().put("chat_id", chatId).put("message_id", messageId).put("pinned_by", userId).toString()
+            val (code, raw) = request("POST", "/rest/v1/chat_pins?on_conflict=chat_id,message_id", accessToken, payload, "resolution=ignore-duplicates,return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось закрепить сообщение.")
+        }
+    }
+
+    fun unpinMessage(accessToken: String, chatId: String, messageId: String): ChatApiResult<Boolean> {
+        return try {
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val id = URLEncoder.encode(messageId, "UTF-8")
+            val (code, raw) = request("DELETE", "/rest/v1/chat_pins?chat_id=eq.$chat&message_id=eq.$id", accessToken, prefer = "return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось открепить сообщение.")
+        }
+    }
+
+    fun saveMessage(accessToken: String, messageId: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            val payload = JSONObject().put("message_id", messageId).put("user_id", userId).toString()
+            val (code, raw) = request("POST", "/rest/v1/saved_messages?on_conflict=user_id,message_id", accessToken, payload, "resolution=ignore-duplicates,return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось сохранить сообщение.")
+        }
+    }
+
+    fun removeSavedMessage(accessToken: String, messageId: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            val id = URLEncoder.encode(messageId, "UTF-8")
+            val user = URLEncoder.encode(userId, "UTF-8")
+            val (code, raw) = request("DELETE", "/rest/v1/saved_messages?message_id=eq.$id&user_id=eq.$user", accessToken, prefer = "return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось удалить сохранённое сообщение.")
+        }
+    }
+
+    fun saveChatDraft(accessToken: String, chatId: String, userId: String, draft: String): ChatApiResult<Boolean> {
+        return try {
+            if (draft.length > 10000) return ChatApiResult(false, message = "Черновик слишком длинный.")
+            val payload = JSONObject().put("chat_id", chatId).put("user_id", userId)
+                .put("body", draft).put("updated_at", Instant.now().toString()).toString()
+            val (code, raw) = request("POST", "/rest/v1/chat_drafts?on_conflict=chat_id,user_id", accessToken, payload, "resolution=merge-duplicates,return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось сохранить черновик.")
+        }
+    }
+
+    fun loadChatDraft(accessToken: String, chatId: String, userId: String): ChatApiResult<String> {
+        return try {
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val user = URLEncoder.encode(userId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/chat_drafts?select=body&chat_id=eq.$chat&user_id=eq.$user&limit=1", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val value = JSONArray(raw).optJSONObject(0)?.optString("body").orEmpty()
+            ChatApiResult(true, value)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить черновик.")
+        }
+    }
+
+    fun deleteChatDraft(accessToken: String, chatId: String, userId: String): ChatApiResult<Boolean> {
+        return try {
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val user = URLEncoder.encode(userId, "UTF-8")
+            val (code, raw) = request("DELETE", "/rest/v1/chat_drafts?chat_id=eq.$chat&user_id=eq.$user", accessToken, prefer = "return=minimal")
+            if (code !in 200..299) ChatApiResult(false, message = errorMessage(code, raw)) else ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось удалить черновик.")
         }
     }
 
