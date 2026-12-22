@@ -2,7 +2,7 @@ name: NEXCHAT Android PR build
 
 on:
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "feature/telegram-parity-message-actions" ]
     paths:
       - "app/**"
       - "gradle.properties"
