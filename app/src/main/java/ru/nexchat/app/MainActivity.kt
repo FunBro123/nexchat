@@ -1314,7 +1314,7 @@ private fun NexChatApp() {
                                                     if (mentionedUserIds.isNotEmpty()) {
                                                         val mentionResult = withContext(Dispatchers.IO) { SupabaseChat.insertMessageMentions(active.accessToken, sentMessage.id, chat.id, mentionedUserIds) }
                                                         if (mentionResult.success) {
-                                                            withContext(Dispatchers.IO) { SupabaseChat.notifyMessageMentions(active.accessToken, sentMessage.id, mentionOnly = false) }
+                                                            withContext(Dispatchers.IO) { SupabaseChat.notifyMessageMentions(active.accessToken, sentMessage.id, mentionOnly = true) }
                                                         } else {
                                                             notice = mentionResult.message
                                                             // If mention indexing failed, fall back to ordinary chat notification.
