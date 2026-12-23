@@ -13,7 +13,13 @@ The following draft pull requests are not production releases:
 - PR #31 — Android hide-for-me/delete-for-everyone UI. Draft; two-account device testing remains required.
 - PR #32 — group topics, mentions, hashtag search and quiet-send integration. Draft; latest visual commit needs fresh CI/APK validation and runtime E2E.
 
-Do not merge these solely because an earlier commit passed CI. Re-run checks on the exact current PR head and verify the feature in a staging environment.
+Do not merge these solely because CI passed. Verify the feature in a staging environment and run the relevant real-device/two-account tests.
+
+### Exact CI snapshot checked 2026-12-23
+- PR #34 head `cfdb601521b53ffe2100db87de40eecbfbd38266`: Web, API, disposable PostgreSQL/RLS and migration validation all completed successfully.
+- PR #32 head `d6d23422e884d91fac60d28e553105d155c2ae94`: Web, API, disposable PostgreSQL/RLS, migration validation, Android assemble and syntax checks all completed successfully. Its own description notes the newest visual commit was not yet included in the earlier APK artifact; the current head now has successful checks, but this is not a real-device acceptance test.
+- PR #31 head `90800b3af774cf849de83c7b76bbc6f5fa58bdc0`: Android assemble passed; the full Web/API/RLS suite and two-account device test are not evidenced here.
+- PR #29 head `a2836d198d03cd79dfa14b2108ed066606a80e8f`: Web, API, disposable PostgreSQL/RLS, migration validation, Android assemble and syntax checks passed. Render scheduler configuration and runtime delivery/cancellation tests remain outstanding.
 
 ## Feature register
 
