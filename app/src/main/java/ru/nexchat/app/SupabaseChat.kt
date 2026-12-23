@@ -1177,6 +1177,26 @@ object SupabaseChat {
         }
     }
 
+    fun searchHashtag(accessToken: String, chatId: String, rawTag: String): ChatApiResult<List<NexMessage>> {
+        return try {
+            val tag = rawTag.trim().removePrefix("#").lowercase()
+            if (!tag.matches(Regex("[a-z0-9_]{1,64}"))) {
+                return ChatApiResult(false, message = "Введите хештег в формате #название.")
+            }
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val encodedTag = URLEncoder.encode(tag, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/message_hashtags?select=message_id&chat_id=eq.$chat&tag=eq.$encodedTag&order=created_at.desc&limit=100", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val ids = JSONArray(raw).let { rows -> (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("message_id")?.takeIf(String::isNotBlank) }.toSet() }
+            if (ids.isEmpty()) return ChatApiResult(true, emptyList())
+            val found = searchMessages(accessToken, chatId, "#$tag")
+            if (!found.success) return found
+            ChatApiResult(true, found.value.orEmpty().filter { it.id in ids })
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось выполнить поиск по хештегу.")
+        }
+    }
+
     fun markMessagesRead(accessToken: String, userId: String, messageIds: List<String>): ChatApiResult<Boolean> {
         return try {
             if (userId.isBlank()) return ChatApiResult(false, message = "Не удалось определить пользователя.")
