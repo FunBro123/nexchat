@@ -1514,12 +1514,16 @@ object SupabaseChat {
     ): ChatApiResult<String> {
         return try {
             val cleanName = name.trim()
+            val cleanDescription = description.trim()
             if (cleanName.length !in 2..60) {
                 return ChatApiResult(false, message = "Название сообщества должно содержать от 2 до 60 символов.")
             }
+            if (cleanDescription.length > 500) {
+                return ChatApiResult(false, message = "Описание сообщества не должно превышать 500 символов.")
+            }
             val body = JSONObject()
                 .put("p_name", cleanName)
-                .put("p_description", description.trim().take(500))
+                .put("p_description", cleanDescription)
                 .put("p_visibility", if (visibility == "private") "private" else "public")
                 .toString()
             val (code, raw) = request("POST", "/rest/v1/rpc/create_community", accessToken, body)
