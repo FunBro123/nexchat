@@ -516,9 +516,9 @@ async function handleMessageAction(m,action){if(!activeChat||!user)return;if(act
  }
  const payload={chat_id:target.id,sender_id:user.id,body:m.body||'',message_type:m.message_type||'text',forwarded_from_message_id:m.id};
  if(copiedPath){payload.attachment_path=copiedPath;payload.attachment_name=m.attachment_name||'attachment';payload.attachment_mime=m.attachment_mime||'application/octet-stream';payload.attachment_size=m.attachment_size||null}
- const {error}=await client.from('messages').insert(payload);
+ const {data:forwardedMessage,error}=await client.from('messages').insert(payload).select('id').single();
  if(error){if(copiedPath)await client.storage.from('chat-media').remove([copiedPath]);alert('Не удалось переслать: '+error.message);return}
- await loadChats();return
+ notifyPushMessage(forwardedMessage?.id);await loadChats();return
 }if(action==='pin'){const {data:existing,error:readError}=await client.from('chat_pins').select('message_id').eq('chat_id',activeChat.id).eq('message_id',m.id).maybeSingle();if(readError){alert('Закрепление пока недоступно: сначала должна быть применена миграция обновления.');return}if(existing){const {error}=await client.from('chat_pins').delete().eq('chat_id',activeChat.id).eq('message_id',m.id);if(error)alert('Не удалось открепить: '+error.message);else alert('Сообщение откреплено.')}else{const {error}=await client.from('chat_pins').insert({chat_id:activeChat.id,message_id:m.id,pinned_by:user.id});if(error)alert('Не удалось закрепить: '+error.message);else alert('Сообщение закреплено.')}return}if(action==='save'){const {error}=await client.from('saved_messages').insert({user_id:user.id,message_id:m.id});if(error&&error.code!=='23505')alert('Не удалось сохранить: '+error.message);else alert('Сообщение сохранено.')}} 
 async function loadChatDraft(){if(!activeChat||!user)return;const {data,error}=await client.from('chat_drafts').select('body').eq('chat_id',activeChat.id).eq('user_id',user.id).maybeSingle();if(!error&&data)$('draft').value=data.body||''}
 async function saveChatDraft(){if(!activeChat||!user)return;const body=$('draft').value||'';const {error}=await client.from('chat_drafts').upsert({chat_id:activeChat.id,user_id:user.id,body,updated_at:new Date().toISOString()},{onConflict:'chat_id,user_id'});if(error)console.warn('Draft save failed',error.message)}
