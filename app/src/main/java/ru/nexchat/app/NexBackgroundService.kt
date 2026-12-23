@@ -150,6 +150,11 @@ class NexBackgroundService : Service() {
                                 .dropWhile { it.id != previous }.drop(1)
                             unseen.takeLast(3).forEach { message ->
                                 val body = message.body.ifBlank { message.attachmentName ?: "Вложение" }
+                                val wasPushed = prefs.getBoolean("push_${message.id}", false)
+                                if (wasPushed) {
+                                    prefs.edit().remove("push_${message.id}").apply()
+                                    return@forEach
+                                }
                                 val notification = NotificationCompat.Builder(this, MESSAGE_CHANNEL)
                                     .setSmallIcon(android.R.drawable.stat_notify_chat)
                                     .setContentTitle(chat.title)
