@@ -73,6 +73,11 @@ configurations.configureEach {
     val unifiedPushTink = "com.google.crypto.tink:tink-android:1.20.0"
     resolutionStrategy {
         force(unifiedPushTink)
+        // Keep Kotlin runtime metadata compatible with the project's Kotlin 2.0.21 compiler.
+        force("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
+        force("org.jetbrains.kotlin:kotlin-stdlib-common:2.0.21")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.0.21")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.0.21")
         dependencySubstitution {
             substitute(module("com.google.crypto.tink:tink")).using(module(unifiedPushTink))
         }
