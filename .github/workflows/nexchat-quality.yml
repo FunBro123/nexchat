@@ -91,6 +91,8 @@ jobs:
         run: |
           set -euo pipefail
           node --check layero/nexchat-api/server.js
+          node --check layero/nexchat-api/push-service.cjs
+          node --check web/push-service-worker.js
           cd layero/nexchat-api
           npm install --ignore-scripts --no-audit --no-fund
           npm test
