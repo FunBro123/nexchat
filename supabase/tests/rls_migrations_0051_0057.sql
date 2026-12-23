@@ -217,6 +217,7 @@ DO $topic_member_admin$ BEGIN
 END $topic_member_admin$;
 
 -- Editing a message refreshes its hashtag index; deleting it clears the index.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
 UPDATE public.messages SET body='Edited #updatedtag' WHERE id='90000000-0000-0000-0000-000000000010';
 DO $hashtag_edit$ BEGIN
   IF EXISTS (SELECT 1 FROM public.message_hashtags WHERE message_id='90000000-0000-0000-0000-000000000010' AND tag IN ('nexchat','release')) THEN
