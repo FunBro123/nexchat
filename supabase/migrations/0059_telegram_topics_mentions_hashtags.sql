@@ -101,13 +101,13 @@ create policy message_hashtags_select_members on public.message_hashtags
 grant select on public.message_hashtags to authenticated;
 
 create or replace function public.index_message_hashtags()
-returns trigger language plpgsql set search_path = '' as $$
+returns trigger language plpgsql security definer set search_path = '' as $
 begin
   delete from public.message_hashtags where message_id = new.id;
   if new.message_type = 'text' and new.body is not null then
     insert into public.message_hashtags(message_id, chat_id, tag)
-    select new.id, new.chat_id, lower(match[2])
-    from regexp_matches(new.body, '(^|[^[:alnum:]_])#([[:alnum:]_]{1,64})', 'g') as match
+    select new.id, new.chat_id, lower(captures[2])
+    from regexp_matches(new.body, '(^|[^[:alnum:]_])#([[:alnum:]_]{1,64})', 'g') as captures
     on conflict (message_id, tag) do nothing;
   end if;
   return new;
