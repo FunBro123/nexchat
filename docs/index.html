@@ -972,8 +972,7 @@ async function disableWebPush(){
  const registration=await navigator.serviceWorker.getRegistration('./');
  const subscription=await registration?.pushManager?.getSubscription();
  if(subscription){
-  await pushApi('/push/unregister',{endpoint:subscription.endpoint});
-  await subscription.unsubscribe();
+  try{await pushApi('/push/unregister',{endpoint:subscription.endpoint})}finally{await subscription.unsubscribe()}
  }
  $('push-enable').textContent='Включить уведомления';
 }
