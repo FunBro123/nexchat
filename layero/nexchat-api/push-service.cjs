@@ -4,6 +4,21 @@ const net = require("node:net");
 
 const SUPABASE_ORIGIN = "https://dczdjaqehqaashdkpnqh.supabase.co";
 const MAX_BODY_BYTES = 16 * 1024;
+const pushRate = new Map();
+function allowPushRequest(req) {
+  const ip = (req.socket.remoteAddress || "unknown").replace(/^::ffff:/, "");
+  const now = Date.now();
+  let entry = pushRate.get(ip);
+  if (!entry || now - entry.startedAt >= 60_000) {
+    entry = { startedAt: now, count: 0 };
+    pushRate.set(ip, entry);
+  }
+  entry.count += 1;
+  if (pushRate.size > 2000) {
+    for (const [key, value] of pushRate) if (now - value.startedAt >= 60_000) pushRate.delete(key);
+  }
+  return entry.count <= 120;
+}
 
 function json(res, status, value) {
   const body = JSON.stringify(value);
@@ -134,6 +149,10 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
     if (!["/push/register", "/push/unregister", "/push/notify"].includes(pathname)) return false;
     if (req.method !== "POST") {
       json(res, 405, { error: "Method not allowed" });
+      return true;
+    }
+    if (!allowPushRequest(req)) {
+      json(res, 429, { error: "Too many push requests. Please retry shortly." });
       return true;
     }
     if (!configured) {
