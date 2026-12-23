@@ -83,6 +83,8 @@ jobs:
         run: node --test web/push-notifications.test.cjs
       - name: Test cross-platform silent message delivery
         run: node --test web/silent-send.test.cjs
+      - name: Test cross-platform scheduled messages
+        run: node --test web/scheduled-messages.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
@@ -111,6 +113,9 @@ jobs:
       - name: Check migration files
         run: |
           set -euo pipefail
+          test -s supabase/migrations/0058_scheduled_messages.sql
+          grep -q "FOR UPDATE SKIP LOCKED" supabase/migrations/0058_scheduled_messages.sql
+          grep -q "dispatch_due_scheduled_messages" supabase/migrations/0058_scheduled_messages.sql
           test -s supabase/migrations/0057_silent_messages.sql
           grep -q "ADD COLUMN IF NOT EXISTS silent boolean NOT NULL DEFAULT false" supabase/migrations/0057_silent_messages.sql
           test -s supabase/migrations/0056_push_subscriptions.sql
