@@ -18,6 +18,16 @@ test('group topics are selectable and new messages carry the selected topic', ()
   assert.match(migration, /messages_topic_same_chat_fk/i);
 });
 
+test('Android client can load/create group topics and persist topic-scoped messages', () => {
+  const android = fs.readFileSync('app/src/main/java/ru/nexchat/app/SupabaseChat.kt', 'utf8');
+  const ui = fs.readFileSync('app/src/main/java/ru/nexchat/app/MainActivity.kt', 'utf8');
+  assert.match(android, /fun listGroupTopics\(/);
+  assert.match(android, /fun createGroupTopic\(/);
+  assert.match(android, /topic_id/);
+  assert.match(ui, /Новая тема группы/);
+  assert.match(ui, /onSend\(activeTopicId, mentionedMemberIds/);
+});
+
 test('mentions are resolved only against members of the active chat', () => {
   assert.match(web, /function mentionedMemberIds\(body\)/);
   assert.match(web, /allowed\.has\(p\.id\)/);
