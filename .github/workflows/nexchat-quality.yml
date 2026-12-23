@@ -53,6 +53,8 @@ jobs:
           }
           console.log('Web clients are synchronized; inline JavaScript syntax is valid.');
           NODE
+      - name: Test Liquid Glass design system
+        run: node --test web/design-system.test.cjs
       - name: Test theme picker behavior
         run: node --test web/theme-picker.test.cjs
       - name: Test password recovery flow
