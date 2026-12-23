@@ -3156,7 +3156,6 @@ private fun ChatScreen(
             }
             IconButton(onClick = { showPollDialog = true }, enabled = !recording) { Text("📊", fontSize = 19.sp) }
             IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }
-            IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }\n            IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
             IconButton(
