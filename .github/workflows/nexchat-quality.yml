@@ -79,6 +79,8 @@ jobs:
         run: node --test web/chat-notifications.test.cjs
       - name: Test Web Push registration and delivery wiring
         run: node --test web/push-notifications.test.cjs
+      - name: Test cross-platform silent message delivery
+        run: node --test web/silent-send.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
@@ -107,6 +109,8 @@ jobs:
       - name: Check migration files
         run: |
           set -euo pipefail
+          test -s supabase/migrations/0057_silent_messages.sql
+          grep -q "ADD COLUMN IF NOT EXISTS silent boolean NOT NULL DEFAULT false" supabase/migrations/0057_silent_messages.sql
           test -s supabase/migrations/0056_push_subscriptions.sql
           grep -q "enable row level security" supabase/migrations/0056_push_subscriptions.sql
           grep -q "revoke all on table public.push_subscriptions" supabase/migrations/0056_push_subscriptions.sql
@@ -143,13 +147,15 @@ jobs:
             +refs/heads/feature/nexchat-chat-organization:refs/remotes/origin/feature/nexchat-chat-organization \
             +refs/heads/feature/nexchat-polls:refs/remotes/origin/feature/nexchat-polls \
             +refs/heads/feature/nexchat-message-selection:refs/remotes/origin/feature/nexchat-message-selection \
-            +refs/heads/feature/chat-notification-controls:refs/remotes/origin/feature/chat-notification-controls
+            +refs/heads/feature/chat-notification-controls:refs/remotes/origin/feature/chat-notification-controls \
+            +refs/heads/feature/silent-message-delivery:refs/remotes/origin/feature/silent-message-delivery
           mkdir -p supabase/migrations
           git show origin/feature/telegram-parity-message-actions:supabase/migrations/0051_message_actions_and_drafts.sql > supabase/migrations/0051_message_actions_and_drafts.sql
           git show origin/feature/nexchat-chat-organization:supabase/migrations/0052_chat_organization.sql > supabase/migrations/0052_chat_organization.sql
           git show origin/feature/nexchat-polls:supabase/migrations/0053_polls.sql > supabase/migrations/0053_polls.sql
           git show origin/feature/nexchat-message-selection:supabase/migrations/0054_message_hidden_for_users.sql > supabase/migrations/0054_message_hidden_for_users.sql
           git show origin/feature/chat-notification-controls:supabase/migrations/0055_chat_notification_preferences.sql > supabase/migrations/0055_chat_notification_preferences.sql
+          git show origin/feature/silent-message-delivery:supabase/migrations/0057_silent_messages.sql > supabase/migrations/0057_silent_messages.sql
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
@@ -163,7 +169,7 @@ jobs:
           PGDATABASE: nexchat_test
         run: |
           set -o pipefail
-          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0056.sql 2>&1 | tee /tmp/migration-rls.log
+          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0057.sql 2>&1 | tee /tmp/migration-rls.log
       - name: Preserve migration test output
         if: always()
         uses: actions/upload-artifact@v4
