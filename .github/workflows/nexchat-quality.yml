@@ -77,6 +77,8 @@ jobs:
         run: node --test web/message-selection.test.cjs
       - name: Test per-chat notification preferences
         run: node --test web/chat-notifications.test.cjs
+      - name: Test Web Push registration and delivery wiring
+        run: node --test web/push-notifications.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
