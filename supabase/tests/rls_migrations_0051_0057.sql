@@ -237,6 +237,7 @@ DO $hashtag_edit$ BEGIN
     RAISE EXCEPTION 'hashtag index was not refreshed after message edit';
   END IF;
 END $hashtag_edit$;
+RESET ROLE;
 DELETE FROM public.messages WHERE id='90000000-0000-0000-0000-000000000010';
 DO $hashtag_delete$ BEGIN
   IF EXISTS (SELECT 1 FROM public.message_hashtags WHERE message_id='90000000-0000-0000-0000-000000000010') THEN
@@ -245,6 +246,7 @@ DO $hashtag_delete$ BEGIN
 END $hashtag_delete$;
 
 -- User C is not a member of chat 1: every new chat-scoped surface must be invisible.
+SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
 DO $ BEGIN
   IF (SELECT count(*) FROM public.chat_pins) <> 0 THEN RAISE EXCEPTION 'C read another chat pins'; END IF;
