@@ -85,6 +85,8 @@ jobs:
         run: node --test web/push-notifications.test.cjs
       - name: Test cross-platform silent message delivery
         run: node --test web/silent-send.test.cjs
+      - name: Test web mirror and story audience parity
+        run: node --test web/client-parity.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
