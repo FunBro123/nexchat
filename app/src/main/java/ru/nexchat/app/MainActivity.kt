@@ -1810,7 +1810,9 @@ private fun StoriesScreen(
                     }
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = { topicNameDraft = ""; showCreateTopicDialog = true }) { Text("+ Тема", color = Cyan) }
+                if (groupRoster.firstOrNull { it.userId == currentUserId }?.isAdmin == true) {
+                    TextButton(onClick = { topicNameDraft = ""; showCreateTopicDialog = true }) { Text("+ Тема", color = Cyan) }
+                }
             }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
