@@ -1513,19 +1513,19 @@ object SupabaseChat {
         accessToken: String, ownerId: String, name: String, description: String, visibility: String = "public"
     ): ChatApiResult<String> {
         return try {
-            val body = JSONObject().put("owner_id", ownerId).put("name", name.trim())
-                .put("description", description.trim()).put("visibility", if (visibility == "private") "private" else "public").toString()
-            val (code, raw) = request("POST", "/rest/v1/communities", accessToken, body, "return=representation")
+            val cleanName = name.trim()
+            if (cleanName.length !in 2..60) {
+                return ChatApiResult(false, message = "Название сообщества должно содержать от 2 до 60 символов.")
+            }
+            val body = JSONObject()
+                .put("p_name", cleanName)
+                .put("p_description", description.trim().take(500))
+                .put("p_visibility", if (visibility == "private") "private" else "public")
+                .toString()
+            val (code, raw) = request("POST", "/rest/v1/rpc/create_community", accessToken, body)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
-            val communityId = JSONArray(raw).optJSONObject(0)?.optString("id").orEmpty()
-            if (communityId.isBlank()) return ChatApiResult(false, message = "Сервер не вернул ID сообщества.")
-            val memberBody = JSONObject().put("community_id", communityId).put("user_id", ownerId).put("role", "owner").toString()
-            val (memberCode, memberRaw) = request("POST", "/rest/v1/community_members", accessToken, memberBody)
-            if (memberCode !in 200..299) return ChatApiResult(false, message = "Сообщество создано, но не удалось добавить владельца: " + errorMessage(memberCode, memberRaw))
-            val channelBody = JSONObject().put("community_id", communityId).put("name", "общий")
-                .put("description", "Главный канал сообщества").put("created_by", ownerId).toString()
-            val (channelCode, channelRaw) = request("POST", "/rest/v1/community_channels", accessToken, channelBody)
-            if (channelCode !in 200..299) return ChatApiResult(false, message = "Сообщество создано, но не удалось создать первый канал: " + errorMessage(channelCode, channelRaw))
+            val communityId = raw.trim().removeSurrounding("\"").takeIf { it.isNotBlank() && it != "null" }
+                ?: return ChatApiResult(false, message = "Сервер не вернул ID созданного сообщества.")
             ChatApiResult(true, communityId)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось создать сообщество. Проверь подключение.")
