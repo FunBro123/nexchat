@@ -369,6 +369,9 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
       if (expired.length) {
         await db("/rest/v1/push_subscriptions?id=in." + encodeURIComponent("(" + expired.join(",") + ")"), { method: "DELETE" });
       }
+      if (expiredFcm.length) {
+        await db("/rest/v1/fcm_device_tokens?id=in." + encodeURIComponent("(" + expiredFcm.join(",") + ")"), { method: "DELETE" });
+      }
       json(res, 200, { ok: true, delivered });
       return true;
     } catch (error) {
