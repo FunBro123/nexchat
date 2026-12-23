@@ -8,7 +8,7 @@ CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE SCHEMA auth;
 CREATE OR REPLACE FUNCTION auth.role()
 RETURNS text LANGUAGE sql STABLE
-AS $ SELECT coalesce(current_setting('request.jwt.claim.role', true), 'authenticated') $;
+AS $$ SELECT coalesce(current_setting('request.jwt.claim.role', true), 'authenticated') $$;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
 CREATE OR REPLACE FUNCTION auth.uid()
 RETURNS uuid LANGUAGE sql STABLE
