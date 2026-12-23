@@ -163,7 +163,7 @@ jobs:
           PGDATABASE: nexchat_test
         run: |
           set -o pipefail
-          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0055.sql 2>&1 | tee /tmp/migration-rls.log
+          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0056.sql 2>&1 | tee /tmp/migration-rls.log
       - name: Preserve migration test output
         if: always()
         uses: actions/upload-artifact@v4
