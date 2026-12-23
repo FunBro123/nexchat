@@ -16,8 +16,8 @@ The following draft pull requests are not production releases:
 Do not merge these solely because CI passed. Verify the feature in a staging environment and run the relevant real-device/two-account tests.
 
 ### Exact CI snapshot checked 2026-12-23
-- PR #34 head `cfdb601521b53ffe2100db87de40eecbfbd38266`: Web, API, disposable PostgreSQL/RLS and migration validation all completed successfully.
-- PR #32 head `d6d23422e884d91fac60d28e553105d155c2ae94`: Web, API, disposable PostgreSQL/RLS, migration validation, Android assemble and syntax checks all completed successfully. Its own description notes the newest visual commit was not yet included in the earlier APK artifact; the current head now has successful checks, but this is not a real-device acceptance test.
+- PR #34 current head `e23b6d87bd2ffd71c9f6b4d02ad80893cbc4b693`: all 4 checks completed successfully — Web client validation, API proxy validation, migration-file validation, and disposable PostgreSQL/RLS tests. These are repository/CI checks only; they do not implement or validate end-to-end encryption.
+- PR #32 head `d6d23422e884d91fac60d28e553105d155c2ae94`: Web, API, disposable PostgreSQL/RLS, migration validation, Android assemble and syntax checks passed on the recorded snapshot. This is not a real-device acceptance test; confirm the latest branch head and checks before merge.
 - PR #31 head `90800b3af774cf849de83c7b76bbc6f5fa58bdc0`: Android assemble passed; the full Web/API/RLS suite and two-account device test are not evidenced here.
 - PR #29 head `a2836d198d03cd79dfa14b2108ed066606a80e8f`: Web, API, disposable PostgreSQL/RLS, migration validation, Android assemble and syntax checks passed. Render scheduler configuration and runtime delivery/cancellation tests remain outstanding.
 
