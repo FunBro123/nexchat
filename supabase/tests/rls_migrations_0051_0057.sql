@@ -191,21 +191,23 @@ DO $$ BEGIN
 END $$;
 RESET ROLE;
 
--- Only the service role may dispatch. The RPC atomically creates the message and marks its queue row sent.
+-- Only the service role may dispatch. Inspect results as the migration-test superuser after resetting role.
 SET ROLE service_role;
 SELECT set_config('request.jwt.claim.role','service_role',false);
 SELECT pg_sleep(1.1);
-DO $$ DECLARE dispatched integer; BEGIN
+DO $ DECLARE dispatched integer; BEGIN
   SELECT count(*) INTO dispatched FROM public.dispatch_due_scheduled_messages(50);
   IF dispatched <> 1 THEN RAISE EXCEPTION 'expected one scheduled message to dispatch, got %', dispatched; END IF;
+END $;
+RESET ROLE;
+DO $ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.scheduled_messages WHERE id='f0000000-0000-0000-0000-000000000001' AND status='sent' AND message_id IS NOT NULL) THEN
     RAISE EXCEPTION 'scheduled queue row was not marked sent';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.messages WHERE body='scheduled hello' AND reply_to_message_id='a0000000-0000-0000-0000-000000000001') THEN
     RAISE EXCEPTION 'scheduled message was not created with its reply reference';
   END IF;
-END $$;
-RESET ROLE;
+END $;
 
 DO $silent$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='b0000000-0000-0000-0000-000000000002' AND silent=true) THEN
