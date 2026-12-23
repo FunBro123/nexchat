@@ -6,9 +6,9 @@ Baseline: `main` at `1355e2668fa53f830ea1da40b1c6e2e521e9c279`.
 
 ## Executive decision
 
-Do not integrate a candidate library into production yet. The best current cross-runtime lead is the independent OpenE2EE pure-TypeScript Signal-profile SDK because it documents browser and React Native runtimes. It is not a drop-in solution for NEXCHAT's native Kotlin/Compose Android app, it is not wire-compatible with Signal Messenger or libsignal, and its own threat model says it has not received an independent third-party security audit.
+Do not integrate a candidate library into production yet. OpenE2EE is the strongest documented shared TypeScript lead for browser and React Native, but it is not a drop-in solution for NEXCHAT's native Kotlin/Compose Android app. It is an independent Signal-protocol profile, not wire-compatible with Signal Messenger or libsignal, and it has no independent third-party security audit.
 
-This candidate may enter an isolated, non-production interoperability spike only after its exact source revision, release provenance, dependency tree, protocol deviations, test vectors, and storage adapters are reviewed. No real user messages, keys, or production Supabase tables may be used in that spike.
+The current npm documentation surfaced version 15.3.0 during this review. Pinning a package version alone is insufficient: the exact source tag/commit, release provenance, dependency tree, protocol deviations, test vectors, and storage adapters must be reviewed before an isolated spike. No real user messages, keys, or production Supabase tables may be used.
 
 ## NEXCHAT compatibility constraints
 
@@ -33,15 +33,16 @@ Documented strengths:
 - Documents PQXDH, Double Ratchet, multi-device support, groups, encrypted attachments, and safety-number verification.
 - Documents local storage adapters and a self-hosted delivery adapter.
 - Published under MIT or Apache-2.0 according to its project documentation.
+- Its current documentation reports React Native support beginning at 0.83.6 and Expo SDK 55; this is not evidence of Kotlin/JVM support.
 
 Blocking limitations and risks:
 
-- The documented native mobile adapter is React Native/Expo. NEXCHAT is Kotlin/Compose; no supported Kotlin/JVM adapter has been established.
+- The documented native mobile adapters target React Native/Expo. NEXCHAT is Kotlin/Compose; no supported Kotlin/JVM adapter has been established.
 - It is an independent Signal-protocol profile, not affiliated with Signal and not wire-compatible with Signal Messenger or libsignal.
-- Its own threat model explicitly states that no independent security-firm audit has been performed.
-- Its browser documentation explicitly states that origin-delivered JavaScript can access stored protocol state and invoke key operations; XSS or a compromised deployment can capture plaintext before encryption.
-- The browser store requires a strict CSP and a WebAssembly worker policy. NEXCHAT's current standalone inline-script architecture must be reviewed and likely reworked before integration.
-- The SDK documents metadata that remains visible to a relay, including routing identifiers, timing, envelope sizes, device counts and group sizes.
+- Its assurance documentation explicitly says there is no independent security-firm audit. Public CI and private engineering tests do not replace independent review.
+- The browser store uses origin-scoped storage. Its documentation states same-origin JavaScript can access stored protocol state/key material; XSS or compromised deployed JavaScript can capture plaintext before encryption.
+- The browser SQLite path requires Origin Private File System and a CSP allowing `wasm-unsafe-eval`; the fallback IndexedDB path has the same-origin script trust boundary.
+- The SDK documents metadata visible to a relay, including routing identifiers, timing, envelope sizes, device counts and group sizes.
 - Its documented deviations from protocol specifications and post-quantum profile require line-by-line review before any adoption.
 
 Decision: keep as an isolated research candidate only. Do not add it to Android or Web production dependencies.
