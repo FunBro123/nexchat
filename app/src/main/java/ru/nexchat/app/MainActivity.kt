@@ -189,7 +189,8 @@ private fun NexChatApp() {
     var messages by remember { mutableStateOf(emptyList<NexMessage>()) }
     var loadingOlderMessages by remember { mutableStateOf(false) }
     var noOlderMessages by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }\n    var silentSendEnabled by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
+    var silentSendEnabled by remember { mutableStateOf(false) }
     var replyingToMessage by remember { mutableStateOf<NexMessage?>(null) }
     var sendingMessage by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
@@ -3154,6 +3155,7 @@ private fun ChatScreen(
                 Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent)
             }
             IconButton(onClick = { showPollDialog = true }, enabled = !recording) { Text("📊", fontSize = 19.sp) }
+            IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }
             IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }\n            IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
