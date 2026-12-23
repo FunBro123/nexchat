@@ -1569,7 +1569,10 @@ private fun NexChatApp() {
                         SessionStore.clear(context)
                         context.stopService(Intent(context, NexBackgroundService::class.java))
                         if (!tokenToRevoke.isNullOrBlank()) {
-                            scope.launch(Dispatchers.IO) { SupabaseAuth.signOut(tokenToRevoke) }
+                            scope.launch(Dispatchers.IO) {
+                                NexUnifiedPushManager.unregister(context, tokenToRevoke)
+                                SupabaseAuth.signOut(tokenToRevoke)
+                            }
                         }
                         session = null
                         SupabaseChat.clearAccessToken()
