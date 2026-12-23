@@ -1180,9 +1180,22 @@ private fun NexChatApp() {
                                     }
                                     if (deleted.success) {
                                         messages = messages.filterNot { it.id == message.id }
-                                        notice = "Сообщение удалено."
+                                        notice = "Сообщение удалено у всех участников."
                                     } else {
                                         notice = deleted.message.ifBlank { "Не удалось удалить сообщение." }
+                                    }
+                                }
+                            },
+                            onHideMessage = { message ->
+                                scope.launch {
+                                    val hidden = withContext(Dispatchers.IO) {
+                                        SupabaseChat.hideMessagesForMe(active.accessToken, userId, listOf(message.id))
+                                    }
+                                    if (hidden.success) {
+                                        messages = messages.filterNot { it.id == message.id }
+                                        notice = "Сообщение скрыто только у вас."
+                                    } else {
+                                        notice = hidden.message.ifBlank { "Не удалось скрыть сообщение." }
                                     }
                                 }
                             },
@@ -2492,7 +2505,7 @@ private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String, callNotice: String,
     draft: String, onDraft: (String) -> Unit, silentSendEnabled: Boolean, onToggleSilentSend: () -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, availableChats: List<NexChat>, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
-    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
+    onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onHideMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -3005,9 +3018,10 @@ private fun ChatScreen(
                                     recordNotice = if (pinned.success) "Сообщение закреплено." else pinned.message
                                 }
                             }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Закрепить", color = Cyan, fontSize = 10.sp) }
+                            TextButton(onClick = { selectedDeleteMessageId = null; onHideMessage(message) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Скрыть у себя", color = Muted, fontSize = 10.sp) }
                             if (message.senderId == currentUserId) {
                                 TextButton(onClick = { selectedDeleteMessageId = null; editingMessage = message; editMessageText = message.body }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Изменить", color = Cyan, fontSize = 10.sp) }
-                                TextButton(onClick = { selectedDeleteMessageId = null; onDeleteMessage(message) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Удалить", color = Color(0xFFFF9292), fontSize = 10.sp) }
+                                TextButton(onClick = { selectedDeleteMessageId = null; onDeleteMessage(message) }, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 2.dp)) { Text("Удалить у всех", color = Color(0xFFFF9292), fontSize = 10.sp) }
                             }
                         }
                     }
