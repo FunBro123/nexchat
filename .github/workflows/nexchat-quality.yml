@@ -6,7 +6,8 @@ on:
     paths:
       - "docs/**"
       - "web/**"
-      - "layero/nexchat-api/**"\n      - "app/**"
+      - "layero/nexchat-api/**"
+      - "app/**"\n      - "app/**"
       - "supabase/migrations/**"
       - ".github/workflows/nexchat-quality.yml"
   pull_request:
@@ -15,6 +16,7 @@ on:
       - "docs/**"
       - "web/**"
       - "layero/nexchat-api/**"
+      - "app/**"
       - "supabase/migrations/**"
       - ".github/workflows/nexchat-quality.yml"
   workflow_dispatch:
