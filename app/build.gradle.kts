@@ -91,5 +91,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("io.github.webrtc-sdk:android:150.7871.04")
+    implementation("org.unifiedpush.android:connector:3.3.6")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
