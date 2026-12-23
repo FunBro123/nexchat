@@ -251,6 +251,17 @@ CREATE POLICY "Visible community memberships" ON public.community_members
   FOR SELECT TO authenticated USING (
     user_id=auth.uid() OR public.is_community_admin(community_id) OR public.is_community_public(community_id)
   );
+CREATE POLICY "Visible community channels" ON public.community_channels
+  FOR SELECT TO authenticated USING (
+    EXISTS (
+      SELECT 1 FROM public.communities c
+      WHERE c.id=community_channels.community_id
+        AND (c.visibility='public' OR EXISTS (
+          SELECT 1 FROM public.community_members cm
+          WHERE cm.community_id=c.id AND cm.user_id=auth.uid()
+        ))
+    )
+  );
 CREATE POLICY "Members create channels" ON public.community_channels
   FOR INSERT TO authenticated WITH CHECK (
     created_by=auth.uid() AND EXISTS (
