@@ -2480,6 +2480,11 @@ private fun ChatScreen(
     var messageSearchResults by remember(chat.id) { mutableStateOf(emptyList<NexMessage>()) }
     var messageSearchStatus by remember(chat.id) { mutableStateOf("") }
     var messageSearchBusy by remember(chat.id) { mutableStateOf(false) }
+    var showScheduledDialog by remember(chat.id) { mutableStateOf(false) }
+    var scheduledForInput by remember(chat.id) { mutableStateOf("") }
+    var scheduledItems by remember(chat.id) { mutableStateOf(emptyList<NexScheduledMessage>()) }
+    var scheduledNotice by remember(chat.id) { mutableStateOf("") }
+    var scheduledBusy by remember(chat.id) { mutableStateOf(false) }
     var pollVotes by remember(chat.id) { mutableStateOf(emptyList<NexPollVote>()) }
     var selectedMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
     var locallyHiddenMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
@@ -3155,6 +3160,15 @@ private fun ChatScreen(
                 Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent)
             }
             IconButton(onClick = { showPollDialog = true }, enabled = !recording) { Text("📊", fontSize = 19.sp) }
+            IconButton(onClick = {
+                scheduledNotice = ""
+                scheduledForInput = ""
+                showScheduledDialog = true
+                scope.launch {
+                    val result = withContext(Dispatchers.IO) { SupabaseChat.listScheduledMessages(accessToken, chat.id) }
+                    if (result.success) scheduledItems = result.value.orEmpty() else scheduledNotice = result.message
+                }
+            }, enabled = !recording) { Text("🕒", fontSize = 19.sp) }
             IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
@@ -3172,6 +3186,55 @@ private fun ChatScreen(
                     tint = if (sendingMessage) Muted else Cyan)
             }
         }
+    }
+    if (showScheduledDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!scheduledBusy) showScheduledDialog = false },
+            title = { Text("Отложенное сообщение") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Время в ISO 8601 с часовым поясом, например 2026-12-24T18:30:00+03:00.", color = Muted, fontSize = 12.sp)
+                    OutlinedTextField(value = scheduledForInput, onValueChange = { scheduledForInput = it }, label = { Text("Дата и время") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    scheduledItems.take(5).forEach { item ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(item.body, maxLines = 1, color = Color.White, fontSize = 12.sp)
+                                Text(item.scheduledFor, color = Muted, fontSize = 10.sp)
+                            }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    val result = withContext(Dispatchers.IO) { SupabaseChat.cancelScheduledMessage(accessToken, item.id) }
+                                    if (result.success) scheduledItems = scheduledItems.filterNot { it.id == item.id } else scheduledNotice = result.message
+                                }
+                            }) { Text("Отменить") }
+                        }
+                    }
+                    if (scheduledNotice.isNotBlank()) Text(scheduledNotice, color = Color(0xFFFF9A9A), fontSize = 12.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !scheduledBusy && draft.isNotBlank(), onClick = {
+                    val instant = runCatching { java.time.OffsetDateTime.parse(scheduledForInput.trim()).toInstant() }.getOrNull()
+                    if (instant == null || !instant.isAfter(java.time.Instant.now())) {
+                        scheduledNotice = "Укажи корректное будущее время с часовым поясом."
+                    } else {
+                        scheduledBusy = true
+                        scope.launch {
+                            try {
+                                val result = withContext(Dispatchers.IO) { SupabaseChat.scheduleMessage(accessToken, chat.id, currentUserId, draft, scheduledForInput.trim(), replyingToMessage?.id) }
+                                if (result.success) {
+                                    onDraft("")
+                                    onReplyMessage(null)
+                                    result.value?.let { scheduledItems = scheduledItems + it }
+                                    scheduledNotice = "Сообщение добавлено в расписание."
+                                } else scheduledNotice = result.message
+                            } finally { scheduledBusy = false }
+                        }
+                    }
+                }) { Text(if (scheduledBusy) "Сохраняю…" else "Запланировать") }
+            },
+            dismissButton = { TextButton(onClick = { showScheduledDialog = false }) { Text("Закрыть") } }
+        )
     }
     if (showPollDialog) {
         androidx.compose.material3.AlertDialog(
