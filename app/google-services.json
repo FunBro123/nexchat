@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "24081498756",
+    "project_id": "nexchat-4cc38",
+    "storage_bucket": "nexchat-4cc38.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:24081498756:android:2db4f5aa293b283d2f38d1",
+        "android_client_info": {
+          "package_name": "ru.nexchat.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCrM75huQnVHV9c0N3orxVJIvtqTrqmwx8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
