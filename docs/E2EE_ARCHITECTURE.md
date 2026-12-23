@@ -130,3 +130,41 @@ This is not yet a direct fit for the current Kotlin/Compose Android client: the 
 For a shared Rust core, `mls-rs` advertises RFC 9420 support and WASM builds, but it is a group-messaging protocol implementation, not a complete 1:1 Signal session implementation. It may be evaluated for groups only after checking its Android binding, browser persistence, supported cipher suites, interoperability and security review.
 
 Current decision: no cryptographic dependency is approved yet. Run a small isolated interoperability spike (not connected to production chats) before selecting either route.
+
+
+## Scheduled messages under E2EE
+
+A scheduled message must never require the server to receive plaintext or hold a decryption key.
+
+### Approved direction
+
+For an E2EE chat, scheduling is client-authoritative:
+1. The sending device creates the complete protocol message envelope using the normal active 1:1 session or group epoch.
+2. The device stores the envelope and the scheduled timestamp in encrypted local storage protected by the platform keystore/keychain. The server does not receive plaintext, session keys or a decryptable payload.
+3. The device scheduler wakes at/after the requested time, re-checks account/session state, chat membership and device revocation state, then submits the already encrypted envelope through the normal message-send endpoint.
+4. The server treats the envelope as opaque ciphertext and applies ordinary authorization, size limits, replay/idempotency controls and delivery metadata only.
+5. If the device is offline, the message remains pending locally and is sent when the device next becomes available. The UI must explain that exact-time delivery cannot be guaranteed while the sender device is offline.
+6. If the user cancels before upload, delete the local scheduled envelope. Once uploaded, cancellation is a separate delete/unsend operation governed by the chat's normal rules; it cannot promise to retract ciphertext already delivered to recipients.
+
+### Multi-device behavior
+
+- A scheduled envelope is created for the sender's active device/session state. Do not copy a ratchet state or private session material between devices.
+- If another device should manage the schedule, implement an explicit encrypted device-to-device sync protocol; do not sync plaintext through Supabase.
+- Device revocation, key rotation, membership changes and expired sessions must be checked before send. If the envelope is no longer valid, fail closed and ask the user to reschedule from a current session rather than silently downgrade to plaintext.
+- The UI must show whether a schedule is local to this device or synchronized end-to-end across the user's devices.
+
+### Non-E2EE chats
+
+A server-side scheduler may be considered only for chats explicitly marked non-E2EE and only if the product clearly explains that the server stores message content in readable form. It must use a separate schema/path and must not silently accept E2EE messages or downgrade an encrypted chat. This is a separate product/security decision, not part of the E2EE implementation.
+
+### Release-blocking scheduler tests
+
+- Inspect database rows, API traces, push payloads, logs and dispatcher inputs: no plaintext or decryptable content is present.
+- Offline sender: schedule remains local; reconnect sends once, with idempotent retry.
+- Sender logout, account switch, local key loss and device revocation do not leak the envelope to another account/device.
+- Chat membership removal and group epoch changes are checked before sending.
+- Cancel-before-send and cancel-vs-send races have deterministic outcomes.
+- Android and Web display the same status semantics, including the limitation that a browser tab/device may be asleep or closed.
+- No server-side cron/dispatcher is enabled for E2EE payloads.
+
+Decision: the existing plaintext scheduled_messages.body design is incompatible with E2EE and must not be used for E2EE chats. The current PR #29 remains blocked until it is redesigned around the client-authoritative model above or explicitly limited to non-E2EE chats with separate user-facing disclosure and policy approval.
