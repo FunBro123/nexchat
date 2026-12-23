@@ -171,9 +171,9 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
 
   async function handle(req, res, pathname) {
     if (pathname === "/push/config" && req.method === "GET") {
-      return json(res, 200, { enabled: configured, vapidPublicKey: configured ? publicKey : null });
+      return json(res, 200, { enabled: webPushConfigured, vapidPublicKey: webPushConfigured ? publicKey : null });
     }
-    if (!["/push/register", "/push/unregister", "/push/notify"].includes(pathname)) return false;
+    if (!["/push/register", "/push/unregister", "/push/fcm/register", "/push/fcm/unregister", "/push/notify"].includes(pathname)) return false;
     if (req.method !== "POST") {
       json(res, 405, { error: "Method not allowed" });
       return true;
@@ -182,8 +182,9 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
       json(res, 429, { error: "Too many push requests. Please retry shortly." });
       return true;
     }
-    if (!configured) {
-      json(res, 503, { error: "Push delivery is not configured on the server" });
+    if (!storageConfigured || (pathname === "/push/notify" && !webPushConfigured && !firebaseConfigured) ||
+        (pathname === "/push/register" && !webPushConfigured)) {
+      json(res, 503, { error: "Push storage or delivery is not configured on the server" });
       return true;
     }
 
@@ -198,7 +199,7 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
       if (pathname === "/push/fcm/register") {
         const token = typeof body.token === "string" ? body.token.trim() : "";
         if (!storageConfigured || token.length < 100 || token.length > 4096 || /[\\r\\n\\0]/.test(token)) {
-          json(res, firebaseConfigured ? 400 : 503, { error: firebaseConfigured ? "Invalid FCM registration token" : "Firebase delivery is not configured" });
+          json(res, 400, { error: "Invalid FCM registration token" });
           return true;
         }
         const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
