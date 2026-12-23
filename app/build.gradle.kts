@@ -68,6 +68,22 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+configurations.configureEach {
+    val unifiedPushTink = "com.google.crypto.tink:tink-android:1.20.0"
+    resolutionStrategy {
+        force(unifiedPushTink)
+        // Keep Kotlin runtime metadata compatible with the project's Kotlin 2.0.21 compiler.
+        force("org.jetbrains.kotlin:kotlin-stdlib:2.0.21")
+        force("org.jetbrains.kotlin:kotlin-stdlib-common:2.0.21")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.0.21")
+        force("org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.0.21")
+        dependencySubstitution {
+            substitute(module("com.google.crypto.tink:tink")).using(module(unifiedPushTink))
+        }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.00"))
     implementation("androidx.activity:activity-compose:1.9.2")
@@ -91,5 +107,6 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:1.4.1")
     implementation("androidx.camera:camera-view:1.4.1")
     implementation("io.github.webrtc-sdk:android:150.7871.04")
+    implementation("org.unifiedpush.android:connector:3.3.6")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

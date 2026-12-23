@@ -77,6 +77,8 @@ jobs:
         run: node --test web/message-selection.test.cjs
       - name: Test per-chat notification preferences
         run: node --test web/chat-notifications.test.cjs
+      - name: Test Web Push registration and delivery wiring
+        run: node --test web/push-notifications.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
@@ -91,7 +93,10 @@ jobs:
         run: |
           set -euo pipefail
           node --check layero/nexchat-api/server.js
+          node --check layero/nexchat-api/push-service.cjs
+          node --check web/push-service-worker.js
           cd layero/nexchat-api
+          npm install --ignore-scripts --no-audit --no-fund
           npm test
   migrations:
     name: Validate migration files
@@ -102,6 +107,9 @@ jobs:
       - name: Check migration files
         run: |
           set -euo pipefail
+          test -s supabase/migrations/0056_push_subscriptions.sql
+          grep -q "enable row level security" supabase/migrations/0056_push_subscriptions.sql
+          grep -q "revoke all on table public.push_subscriptions" supabase/migrations/0056_push_subscriptions.sql
           test -s supabase/migrations/0037_revoke_anon_group_rpc_access.sql
           grep -q "revoke execute on function public.delete_group_chat" supabase/migrations/0037_revoke_anon_group_rpc_access.sql
           grep -q "revoke execute on function public.is_chat_member" supabase/migrations/0037_revoke_anon_group_rpc_access.sql
@@ -155,7 +163,7 @@ jobs:
           PGDATABASE: nexchat_test
         run: |
           set -o pipefail
-          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0055.sql 2>&1 | tee /tmp/migration-rls.log
+          psql -a -v ON_ERROR_STOP=1 -f supabase/tests/rls_migrations_0051_0056.sql 2>&1 | tee /tmp/migration-rls.log
       - name: Preserve migration test output
         if: always()
         uses: actions/upload-artifact@v4

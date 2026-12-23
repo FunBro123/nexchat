@@ -23,7 +23,7 @@ This folder contains a Node.js proxy intended for deployment on Layero's permane
 7. Open `*.layero.app/config`. It should return JSON containing `supabaseKey` (the public key). Do not share this response as a secret; the key is intended for public clients.
 8. Test `/auth/v1/health` before changing the Android app configuration.
 
-No secrets are required by this proxy. Do not add a Supabase service-role key.
+The core Supabase proxy does not require a service-role key. The optional push module does require a dedicated server-only Supabase service-role key; never put it in Android, Web, GitHub source, or chat.
 
 ## Important Free-plan limits
 
@@ -48,3 +48,26 @@ The proxy applies a 60-second in-memory window by default:
 - TURN credential endpoint: 30 requests per source IP.
 
 The proxy stores only a short SHA-256 fingerprint of the bearer token in memory, never the token itself. IP detection uses the socket peer address and deliberately does not trust caller-supplied forwarding headers. The counters reset when the service restarts or sleeps, so this is application-level abuse throttling, not a distributed DDoS defense. Supabase Auth and database policies remain the authoritative controls.
+
+
+## UnifiedPush and Web Push (optional until configured)
+
+The API can serve both browser Web Push subscriptions and Android UnifiedPush endpoints through the same Web Push sender.
+
+Generate one VAPID pair once with `npx web-push generate-vapid-keys`. Generate the encryption key as 32 cryptographically random bytes and base64-encode it. Keep both values stable across deployments.
+
+Required private Layero environment variables:
+- `NEXCHAT_PUSH_VAPID_PUBLIC_KEY` and `NEXCHAT_PUSH_VAPID_PRIVATE_KEY`: one persistent VAPID key pair.
+- `NEXCHAT_PUSH_VAPID_SUBJECT`: a contact URI such as `mailto:security@example.org`.
+- `NEXCHAT_PUSH_SERVICE_ROLE_KEY`: Supabase service-role key, server-side only. Never put this in Android, Web, GitHub source, or chat.
+- `NEXCHAT_PUSH_ENCRYPTION_KEY`: base64 encoding of exactly 32 random bytes, used for AES-256-GCM encryption of push endpoints and keys at rest.
+
+The `push_subscriptions` table is intentionally inaccessible to `anon` and `authenticated`; only the API's server-side role can access it. Apply migration `0056_push_subscriptions.sql` only after CI/RLS checks and a production rollback review.
+
+Endpoints:
+- `GET /push/config`: returns whether push is configured and the public VAPID key.
+- `POST /push/register`: authenticated registration with `platform`, `endpoint`, and `keys.p256dh` / `keys.auth`.
+- `POST /push/unregister`: authenticated removal by endpoint.
+- `POST /push/notify`: authenticated sender submits a just-created `messageId`; the API verifies message ownership, resolves chat members, respects per-chat mute preferences, and sends an encrypted generic sync event (not message text).
+
+The sender uses Web Push encryption (RFC 8291 / `aes128gcm`) and VAPID. Invalid/expired subscriptions are pruned. Endpoints are checked for HTTPS and non-public IP destinations to reduce SSRF risk. Push remains optional; the existing polling path must remain enabled until device/browser delivery tests pass.
