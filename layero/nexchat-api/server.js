@@ -200,8 +200,8 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/internal/scheduled-messages/run") {
     if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
     const configuredSecret = process.env.NEXCHAT_SCHEDULER_SECRET || "";
-    const serviceKey = process.env.NEXCHAT_PUSH_SERVICE_ROLE_KEY || "";
-    const suppliedSecret = (req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXCHAT_PUSH_SERVICE_ROLE_KEY || "";
+    const suppliedSecret = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (!configuredSecret || !serviceKey || suppliedSecret.length !== configuredSecret.length ||
         !crypto.timingSafeEqual(Buffer.from(suppliedSecret), Buffer.from(configuredSecret))) {
       return sendJson(res, 401, { error: "Unauthorized" });
