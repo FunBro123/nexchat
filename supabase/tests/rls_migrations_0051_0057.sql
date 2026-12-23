@@ -175,3 +175,155 @@ DO $silent$ BEGIN
   END IF;
 END $silent$;
 SELECT 'PASS: migrations 0051-0057 applied and RLS/ownership regression checks passed' AS result;
+
+
+-- Community creation RPC fixture and two-user RLS acceptance.
+CREATE TABLE public.communities (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id uuid NOT NULL REFERENCES auth.users(id),
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  visibility text NOT NULL DEFAULT 'public',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.community_members (
+  community_id uuid NOT NULL REFERENCES public.communities(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  role text NOT NULL DEFAULT 'member',
+  joined_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (community_id,user_id)
+);
+CREATE TABLE public.community_channels (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  community_id uuid NOT NULL REFERENCES public.communities(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  is_announcement boolean NOT NULL DEFAULT false,
+  created_by uuid NOT NULL REFERENCES auth.users(id),
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE SCHEMA private;
+CREATE OR REPLACE FUNCTION private.can_join_community(p_community_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $$ SELECT EXISTS (
+  SELECT 1 FROM public.communities c
+  WHERE c.id=p_community_id AND (c.visibility='public' OR c.owner_id=auth.uid())
+) $$;
+CREATE OR REPLACE FUNCTION public.is_community_owner(p_community_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $$ SELECT EXISTS (
+  SELECT 1 FROM public.communities c
+  WHERE c.id=p_community_id AND c.owner_id=auth.uid()
+) $$;
+CREATE OR REPLACE FUNCTION public.is_community_admin(p_community_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $$ SELECT EXISTS (
+  SELECT 1 FROM public.community_members cm
+  WHERE cm.community_id=p_community_id AND cm.user_id=auth.uid() AND cm.role IN ('owner','admin')
+) $$;
+CREATE OR REPLACE FUNCTION public.is_community_public(p_community_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $$ SELECT EXISTS (
+  SELECT 1 FROM public.communities c
+  WHERE c.id=p_community_id AND c.visibility='public'
+) $$;
+GRANT USAGE ON SCHEMA private TO authenticated;
+GRANT EXECUTE ON FUNCTION private.can_join_community(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_community_owner(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_community_admin(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_community_public(uuid) TO authenticated;
+GRANT SELECT, INSERT ON public.communities, public.community_members, public.community_channels TO authenticated;
+ALTER TABLE public.communities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.community_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.community_channels ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "Users create own communities" ON public.communities
+  FOR INSERT TO authenticated WITH CHECK (owner_id=auth.uid());
+CREATE POLICY "Visible communities" ON public.communities
+  FOR SELECT TO authenticated USING (
+    visibility='public' OR owner_id=auth.uid() OR public.is_community_admin(id)
+  );
+CREATE POLICY "Join public communities or own community" ON public.community_members
+  FOR INSERT TO authenticated WITH CHECK (
+    user_id=auth.uid() AND private.can_join_community(community_id)
+    AND (role='member' OR (role='owner' AND public.is_community_owner(community_id)))
+  );
+CREATE POLICY "Visible community memberships" ON public.community_members
+  FOR SELECT TO authenticated USING (
+    user_id=auth.uid() OR public.is_community_admin(community_id) OR public.is_community_public(community_id)
+  );
+CREATE POLICY "Visible community channels" ON public.community_channels
+  FOR SELECT TO authenticated USING (
+    EXISTS (
+      SELECT 1 FROM public.communities c
+      WHERE c.id=community_channels.community_id
+        AND (c.visibility='public' OR EXISTS (
+          SELECT 1 FROM public.community_members cm
+          WHERE cm.community_id=c.id AND cm.user_id=auth.uid()
+        ))
+    )
+  );
+CREATE POLICY "Members create channels" ON public.community_channels
+  FOR INSERT TO authenticated WITH CHECK (
+    created_by=auth.uid() AND EXISTS (
+      SELECT 1 FROM public.community_members cm
+      WHERE cm.community_id=community_channels.community_id
+        AND cm.user_id=auth.uid() AND cm.role IN ('owner','admin')
+    )
+  );
+
+\ir ../migrations/0060_atomic_community_creation.sql
+
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+SELECT set_config('test.community_a_id',public.create_community('Community A','A description','public')::text,false);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.communities WHERE id=current_setting('test.community_a_id')::uuid AND owner_id=auth.uid()) <> 1 THEN
+    RAISE EXCEPTION 'community A was not created for authenticated owner';
+  END IF;
+  IF (SELECT count(*) FROM public.community_members WHERE community_id=current_setting('test.community_a_id')::uuid AND user_id=auth.uid() AND role='owner') <> 1 THEN
+    RAISE EXCEPTION 'community owner membership missing';
+  END IF;
+  IF (SELECT count(*) FROM public.community_channels WHERE community_id=current_setting('test.community_a_id')::uuid AND name='общий' AND created_by=auth.uid()) <> 1 THEN
+    RAISE EXCEPTION 'default channel missing';
+  END IF;
+END $$;
+
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000b',false);
+SELECT set_config('test.community_b_id',public.create_community('Community B','Private description','private')::text,false);
+DO $$ BEGIN
+  IF (SELECT count(*) FROM public.communities WHERE id=current_setting('test.community_b_id')::uuid AND owner_id=auth.uid() AND visibility='private') <> 1 THEN
+    RAISE EXCEPTION 'community B was not created as private for user B';
+  END IF;
+  IF (SELECT count(*) FROM public.community_members WHERE community_id=current_setting('test.community_b_id')::uuid AND user_id=auth.uid() AND role='owner') <> 1 THEN
+    RAISE EXCEPTION 'community B owner membership missing';
+  END IF;
+  IF (SELECT count(*) FROM public.community_channels WHERE community_id=current_setting('test.community_b_id')::uuid) <> 1 THEN
+    RAISE EXCEPTION 'community B default channel missing';
+  END IF;
+END $$;
+DO $$ BEGIN
+  BEGIN
+    PERFORM public.create_community('x','','public');
+    RAISE EXCEPTION 'short community name was accepted';
+  EXCEPTION
+    WHEN SQLSTATE '22023' THEN NULL;
+    WHEN raise_exception THEN
+      IF SQLERRM='short community name was accepted' THEN RAISE; END IF;
+  END;
+  BEGIN
+    PERFORM public.create_community(repeat('x',61),'','public');
+    RAISE EXCEPTION 'long community name was accepted';
+  EXCEPTION
+    WHEN SQLSTATE '22023' THEN NULL;
+    WHEN raise_exception THEN
+      IF SQLERRM='long community name was accepted' THEN RAISE; END IF;
+  END;
+END $$;
+RESET ROLE;
+
+DO $$ BEGIN
+  IF has_function_privilege('anon','public.create_community(text,text,text)','EXECUTE') THEN
+    RAISE EXCEPTION 'anon must not execute community creation RPC';
+  END IF;
+END $$;
+SELECT 'PASS: atomic community creation, owner membership, default channel, visibility and input validation' AS result;

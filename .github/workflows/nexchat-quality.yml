@@ -65,6 +65,8 @@ jobs:
         run: node --test web/story-audience.test.cjs web/security-xss.test.cjs
       - name: Test atomic story audience publishing
         run: node --test web/story-audience.test.cjs
+      - name: Test atomic community creation on Android and Web
+        run: node --test web/community-creation.test.cjs
       - name: Test message actions and drafts
         run: node --test web/message-actions-migration.test.cjs
       - name: Test cross-platform message search
@@ -113,6 +115,9 @@ jobs:
           set -euo pipefail
           test -s supabase/migrations/0057_silent_messages.sql
           grep -q "ADD COLUMN IF NOT EXISTS silent boolean NOT NULL DEFAULT false" supabase/migrations/0057_silent_messages.sql
+          test -s supabase/migrations/0060_atomic_community_creation.sql
+          grep -q "SECURITY INVOKER" supabase/migrations/0060_atomic_community_creation.sql
+          grep -q "REVOKE ALL ON FUNCTION public.create_community" supabase/migrations/0060_atomic_community_creation.sql
           test -s supabase/migrations/0056_push_subscriptions.sql
           grep -q "enable row level security" supabase/migrations/0056_push_subscriptions.sql
           grep -q "revoke all on table public.push_subscriptions" supabase/migrations/0056_push_subscriptions.sql

@@ -807,14 +807,13 @@ function communityRenderDirectory(){
 }
 async function communityCreate(){
  const name=$('community-new-name').value.trim(),description=$('community-new-description').value.trim(),visibility=$('community-new-visibility').value;
- if(name.length<2)throw Error('Название должно содержать минимум 2 символа.');
- const {data,error}=await client.from('communities').insert({owner_id:user.id,name,description,visibility}).select('id').single();
+ if(name.length<2||name.length>60)throw Error('Название должно содержать от 2 до 60 символов.');
+ if(description.length>500)throw Error('Описание не должно превышать 500 символов.');
+ const {data:communityId,error}=await client.rpc('create_community',{
+  p_name:name,p_description:description,p_visibility:visibility==='private'?'private':'public'
+ });
  if(error)throw error;
- const communityId=data.id;
- const member=await client.from('community_members').insert({community_id:communityId,user_id:user.id,role:'owner'});
- if(member.error)throw member.error;
- const channel=await client.from('community_channels').insert({community_id:communityId,name:'общий',description:'Главный канал сообщества',created_by:user.id});
- if(channel.error)throw channel.error;
+ if(typeof communityId!=='string'||!communityId)throw Error('Сервер не вернул ID созданного сообщества.');
  await communityRefreshDirectory();await communityOpenById(communityId);communitySetNotice('Сообщество создано.');
 }
 async function communityJoin(communityId){
