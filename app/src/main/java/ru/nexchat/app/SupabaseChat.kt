@@ -867,7 +867,7 @@ object SupabaseChat {
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
                 ?: return ChatApiResult(false, message = "Сервер не подтвердил отправку файла.")
-            ChatApiResult(true, NexMessage(
+            val sent = NexMessage(
                 item.optString("id"), item.optString("chat_id"), item.optString("sender_id"),
                 item.optString("body"), item.optString("created_at"), item.optString("message_type"),
                 item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
@@ -877,7 +877,9 @@ object SupabaseChat {
                 item.optString("edited_at").takeIf { it.isNotBlank() && it != "null" },
                 item.optString("reply_to_message_id").takeIf { it.isNotBlank() && it != "null" },
                 item.optString("forwarded_from_message_id").takeIf { it.isNotBlank() && it != "null" }
-            ))
+            )
+            runCatching { request("POST", "/push/notify", accessToken, JSONObject().put("messageId", sent.id).toString()) }
+            ChatApiResult(true, sent)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось отправить вложение.")
         }
@@ -1253,8 +1255,10 @@ object SupabaseChat {
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val item = JSONArray(raw).optJSONObject(0)
                 ?: return ChatApiResult(false, message = "Сервер не вернул созданный опрос.")
-            ChatApiResult(true, NexMessage(item.optString("id"), item.optString("chat_id"),
-                item.optString("sender_id"), item.optString("body"), item.optString("created_at"), "poll"))
+            val sent = NexMessage(item.optString("id"), item.optString("chat_id"),
+                item.optString("sender_id"), item.optString("body"), item.optString("created_at"), "poll")
+            runCatching { request("POST", "/push/notify", accessToken, JSONObject().put("messageId", sent.id).toString()) }
+            ChatApiResult(true, sent)
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось создать опрос.")
         }
