@@ -1167,7 +1167,7 @@ private fun NexChatApp() {
                             onHideMessage = { message ->
                                 scope.launch {
                                     val hidden = withContext(Dispatchers.IO) {
-                                        SupabaseChat.hideMessagesForMe(active.accessToken, currentUserId, listOf(message.id))
+                                        SupabaseChat.hideMessagesForMe(active.accessToken, userId, listOf(message.id))
                                     }
                                     if (hidden.success) {
                                         messages = messages.filterNot { it.id == message.id }
