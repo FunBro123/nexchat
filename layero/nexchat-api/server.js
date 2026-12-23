@@ -1,6 +1,8 @@
 const http = require("node:http");
 const { Readable } = require("node:stream");
 const crypto = require("node:crypto");
+const { createPushService } = require("./push-service.cjs");
+const pushService = createPushService();
 
 const SUPABASE_ORIGIN = "https://dczdjaqehqaashdkpnqh.supabase.co";
 const ALLOWED_PREFIXES = ["/auth/v1/", "/rest/v1/", "/storage/v1/"];
@@ -194,6 +196,8 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== "GET") return sendJson(res, 405, { error: "Method not allowed" });
     return issueTurnCredentials(req, res);
   }
+
+  if (await pushService.handle(req, res, url.pathname)) return;
 
   if (url.pathname === "/config") {
     if (!SUPABASE_PUBLIC_KEY) return sendJson(res, 503, { error: "NEXCHAT public Supabase key is not configured" });
