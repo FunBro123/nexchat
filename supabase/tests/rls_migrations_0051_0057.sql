@@ -196,16 +196,56 @@ DO $mention_member$ BEGIN
   END IF;
 END $mention_member$;
 
+-- Regular member B cannot create, rename or delete group topics.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000b',false);
+DO $topic_member_admin$ BEGIN
+  BEGIN
+    INSERT INTO public.group_topics(chat_id,name,created_by)
+    VALUES ('10000000-0000-0000-0000-000000000001','Member-created','00000000-0000-0000-0000-00000000000b');
+    RAISE EXCEPTION 'regular member created a group topic';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.group_topics SET name='Member-renamed'
+    WHERE id='90000000-0000-0000-0000-000000000009';
+    IF FOUND THEN RAISE EXCEPTION 'regular member renamed a group topic'; END IF;
+  END;
+  BEGIN
+    DELETE FROM public.group_topics WHERE id='90000000-0000-0000-0000-000000000009';
+    IF FOUND THEN RAISE EXCEPTION 'regular member deleted a group topic'; END IF;
+  END;
+END $topic_member_admin$;
+
+-- Editing a message refreshes its hashtag index; deleting it clears the index.
+UPDATE public.messages SET body='Edited #updatedtag' WHERE id='90000000-0000-0000-0000-000000000010';
+DO $hashtag_edit$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.message_hashtags WHERE message_id='90000000-0000-0000-0000-000000000010' AND tag IN ('nexchat','release')) THEN
+    RAISE EXCEPTION 'old hashtag index remained after message edit';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.message_hashtags WHERE message_id='90000000-0000-0000-0000-000000000010' AND tag='updatedtag') THEN
+    RAISE EXCEPTION 'hashtag index was not refreshed after message edit';
+  END IF;
+END $hashtag_edit$;
+DELETE FROM public.messages WHERE id='90000000-0000-0000-0000-000000000010';
+DO $hashtag_delete$ BEGIN
+  IF EXISTS (SELECT 1 FROM public.message_hashtags WHERE message_id='90000000-0000-0000-0000-000000000010') THEN
+    RAISE EXCEPTION 'hashtag index remained after message deletion';
+  END IF;
+END $hashtag_delete$;
+
 -- User C is not a member of chat 1: every new chat-scoped surface must be invisible.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
-DO $$ BEGIN
+DO $ BEGIN
   IF (SELECT count(*) FROM public.chat_pins) <> 0 THEN RAISE EXCEPTION 'C read another chat pins'; END IF;
   IF (SELECT count(*) FROM public.poll_votes) <> 0 THEN RAISE EXCEPTION 'C read another chat votes'; END IF;
   IF (SELECT count(*) FROM public.chat_preferences) <> 0 THEN RAISE EXCEPTION 'C read another chat preferences'; END IF;
   IF (SELECT count(*) FROM public.chat_drafts) <> 0 THEN RAISE EXCEPTION 'C read another chat drafts'; END IF;
   IF (SELECT count(*) FROM public.saved_messages) <> 0 THEN RAISE EXCEPTION 'C read another chat saved messages'; END IF;
   IF (SELECT count(*) FROM public.message_hidden_for_users) <> 0 THEN RAISE EXCEPTION 'C read another chat hide rows'; END IF;
-END $$;
+  IF (SELECT count(*) FROM public.group_topics) <> 0 THEN RAISE EXCEPTION 'C read another chat group topics'; END IF;
+  IF (SELECT count(*) FROM public.message_mentions) <> 0 THEN RAISE EXCEPTION 'C read another chat message mentions'; END IF;
+  IF (SELECT count(*) FROM public.message_hashtags) <> 0 THEN RAISE EXCEPTION 'C read another chat hashtag index'; END IF;
+END $;
 
 RESET ROLE;
 DO $silent$ BEGIN
