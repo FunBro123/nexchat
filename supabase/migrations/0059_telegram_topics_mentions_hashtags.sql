@@ -8,9 +8,10 @@ create table if not exists public.group_topics (
   icon text not null default '💬' check (char_length(icon) <= 8),
   created_by uuid not null default auth.uid() references auth.users(id) on delete cascade,
   created_at timestamptz not null default now(),
-  unique (chat_id, id),
-  unique (chat_id, lower(name))
+  unique (chat_id, id)
 );
+create unique index if not exists group_topics_chat_name_lower_uidx
+  on public.group_topics(chat_id, lower(name));
 create index if not exists group_topics_chat_created_idx on public.group_topics(chat_id, created_at);
 
 alter table public.messages add column if not exists topic_id uuid;
