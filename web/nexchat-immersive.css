@@ -156,3 +156,89 @@ button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible,te
  *,*::before,*::after{scroll-behavior:auto!important;animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}
  .hero-copy,.hero-art,.landing-nav,.feature-card,.detail-card,.step{animation:none!important}
 }
+
+/* NEXCHAT 2026 visual polish — app surfaces, clarity and responsive ergonomics */
+:root{
+  --nex-space-1:4px;--nex-space-2:8px;--nex-space-3:12px;--nex-space-4:16px;
+  --nex-space-5:20px;--nex-space-6:24px;
+  --nex-focus:0 0 0 4px var(--nex-ring);
+}
+body{min-height:100dvh}
+button:focus-visible,.chat-row:focus-visible,.icon-btn:focus-visible{
+  outline:0;box-shadow:var(--nex-focus)
+}
+.auth-card,.modal-card,.app,.feature-card,.detail-card,.step{
+  box-shadow:var(--nex-shadow),inset 0 1px rgba(255,255,255,.52)
+}
+:root[data-theme="dark"] .auth-card,
+:root[data-theme="dark"] .modal-card,
+:root[data-theme="dark"] .feature-card,
+:root[data-theme="dark"] .detail-card,
+:root[data-theme="dark"] .step{
+  box-shadow:var(--nex-shadow),inset 0 1px rgba(255,255,255,.055)
+}
+.side-head{gap:12px}
+.profile-mini{min-height:68px}
+.chat-row{min-height:70px;gap:13px}
+.chat-row:focus-visible{outline:0;box-shadow:inset 0 0 0 2px var(--nex-accent),0 5px 16px rgba(34,78,130,.08)}
+.chat-title{letter-spacing:-.018em}
+.chat-last{line-height:1.35}
+.chat-head{min-height:76px}
+.messages{overscroll-behavior:contain;scrollbar-gutter:stable}
+.bubble{line-height:1.48;overflow-wrap:anywhere;word-break:normal}
+.bubble a{color:inherit;text-decoration:underline;text-underline-offset:3px}
+.bubble img,.bubble video{max-width:100%;height:auto;border-radius:14px}
+.composer{gap:10px}
+.composer textarea{line-height:1.45;padding-top:12px;padding-bottom:12px}
+.icon-btn{min-width:44px;min-height:44px}
+.primary,.secondary,.link,.nav-login,.hero-cta,.hero-secondary{touch-action:manipulation}
+.modal{padding:clamp(12px,3vw,24px)}
+.modal-card{max-height:min(88dvh,760px);overflow:auto}
+.notice{line-height:1.5}
+.file-preview{object-fit:cover}
+.search input{min-height:46px}
+.chat-list{overscroll-behavior:contain;scrollbar-width:thin}
+.chat-list::-webkit-scrollbar,.messages::-webkit-scrollbar{width:7px}
+.chat-list::-webkit-scrollbar-thumb,.messages::-webkit-scrollbar-thumb{background:rgba(125,145,175,.28);border-radius:20px}
+:root[data-theme="dark"] .chat-list::-webkit-scrollbar-thumb,
+:root[data-theme="dark"] .messages::-webkit-scrollbar-thumb{background:rgba(150,170,205,.24)}
+/* Give the landing page a more deliberate editorial rhythm. */
+.feature-grid{align-items:stretch}
+.feature-card{min-height:190px}
+.feature-icon{box-shadow:inset 0 1px rgba(255,255,255,.75)}
+.landing-footer{padding-bottom:env(safe-area-inset-bottom)}
+/* Small screens: prioritize content, keyboard space and thumb reach. */
+@media(max-width:760px){
+  .auth-wrap{padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+  .auth-card{border-radius:23px}
+  .side-head{padding-left:16px;padding-right:16px}
+  .profile-mini{padding-left:16px;padding-right:16px}
+  .search{padding-left:12px;padding-right:12px}
+  .chat-row{min-height:72px;padding:12px 10px}
+  .chat-head{min-height:64px;padding-left:12px;padding-right:12px}
+  .messages{padding:14px 12px max(18px,env(safe-area-inset-bottom))}
+  .bubble{max-width:min(88%,520px);padding:10px 13px}
+  .composer{gap:7px;padding:9px 10px calc(9px + env(safe-area-inset-bottom))}
+  .composer .icon-btn{width:42px;height:42px;min-width:42px;min-height:42px;border-radius:13px}
+  .composer textarea{min-height:42px;max-height:112px}
+  .side-foot{gap:7px;padding:10px 12px calc(10px + env(safe-area-inset-bottom))}
+  .modal{align-items:end;padding:10px}
+  .modal-card{width:100%;border-radius:24px 24px 18px 18px;padding:20px}
+  .hero-actions{gap:12px}
+  .hero-cta{min-height:50px}
+  .feature-grid{grid-template-columns:1fr;gap:13px}
+  .feature-card{min-height:0;padding:23px}
+}
+@media(min-width:761px) and (max-width:1100px){
+  .app{grid-template-columns:300px minmax(0,1fr)}
+  .side-head{padding-inline:16px}
+  .chat-row{padding-inline:10px}
+  .messages{padding-inline:clamp(16px,3vw,36px)}
+}
+@media(hover:hover) and (pointer:fine){
+  .chat-row:hover{transform:translateX(2px)}
+  .icon-btn:hover{transform:translateY(-2px)}
+}
+@media(prefers-reduced-motion:reduce){
+  .chat-row:hover,.icon-btn:hover{transform:none}
+}
