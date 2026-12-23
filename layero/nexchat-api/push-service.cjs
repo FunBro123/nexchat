@@ -223,13 +223,13 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
         json(res, 400, { error: "Invalid message id" });
         return true;
       }
-      const messages = await db("/rest/v1/messages?select=id,chat_id,sender_id&id=eq." + messageId + "&limit=1");
+      const messages = await db("/rest/v1/messages?select=id,chat_id,sender_id,silent&id=eq." + messageId + "&limit=1");
       const message = messages?.[0];
       if (!message || message.sender_id !== user.id) {
         json(res, 404, { error: "Message not found" });
         return true;
       }
-      const members = await db("/rest/v1/chat_members?select=user_id&chat_id=eq." + encodeURIComponent(message.chat_id) +
+      if (message.silent === true) {\n        json(res, 200, { ok: true, delivered: 0, suppressed: "silent" });\n        return true;\n      }\n      const members = await db("/rest/v1/chat_members?select=user_id&chat_id=eq." + encodeURIComponent(message.chat_id) +
         "&user_id=neq." + encodeURIComponent(user.id));
       const recipientIds = [...new Set((members || []).map(row => row.user_id).filter(Boolean))];
       if (!recipientIds.length) {
