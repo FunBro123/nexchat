@@ -52,9 +52,11 @@ data class NexMessage(
     val editedAt: String? = null,
     val replyToMessageId: String? = null,
     val forwardedFromMessageId: String? = null,
-    val silent: Boolean = false
+    val silent: Boolean = false,
+    val topicId: String? = null
 )
 data class NexPollVote(val pollMessageId: String, val userId: String, val optionIndex: Int)
+data class NexGroupTopic(val id: String, val chatId: String, val name: String, val icon: String = "💬")
 data class NexMessageReceipt(
     val messageId: String,
     val userId: String,
@@ -609,6 +611,41 @@ object SupabaseChat {
         }
     }
 
+    fun listGroupTopics(accessToken: String, chatId: String): ChatApiResult<List<NexGroupTopic>> {
+        return try {
+            val id = URLEncoder.encode(chatId, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/group_topics?select=id,chat_id,name,icon&chat_id=eq.$id&order=created_at.asc", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val rows = JSONArray(raw)
+            ChatApiResult(true, (0 until rows.length()).mapNotNull { i ->
+                rows.optJSONObject(i)?.let { NexGroupTopic(it.optString("id"), it.optString("chat_id"), it.optString("name"), it.optString("icon", "💬")) }
+            })
+        } catch (_: Exception) { ChatApiResult(false, message = "Не удалось загрузить темы группы.") }
+    }
+
+    fun createGroupTopic(accessToken: String, chatId: String, name: String, icon: String = "💬"): ChatApiResult<NexGroupTopic> {
+        return try {
+            val clean = name.trim()
+            if (clean.length !in 1..64) return ChatApiResult(false, message = "Название темы должно содержать от 1 до 64 символов.")
+            val payload = JSONObject().put("chat_id", chatId).put("name", clean).put("icon", icon).toString()
+            val (code, raw) = request("POST", "/rest/v1/group_topics", accessToken, payload, "return=representation")
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val item = JSONArray(raw).optJSONObject(0) ?: return ChatApiResult(false, message = "Сервер не вернул созданную тему.")
+            ChatApiResult(true, NexGroupTopic(item.optString("id"), item.optString("chat_id"), item.optString("name"), item.optString("icon", "💬")))
+        } catch (_: Exception) { ChatApiResult(false, message = "Не удалось создать тему группы.") }
+    }
+
+    fun insertMessageMentions(accessToken: String, messageId: String, chatId: String, userIds: List<String>): ChatApiResult<Boolean> {
+        return try {
+            val ids = userIds.filter { it.isNotBlank() }.distinct().take(100)
+            if (ids.isEmpty()) return ChatApiResult(true, true)
+            val rows = JSONArray()
+            ids.forEach { id -> rows.put(JSONObject().put("message_id", messageId).put("chat_id", chatId).put("mentioned_user_id", id)) }
+            val (code, raw) = request("POST", "/rest/v1/message_mentions?on_conflict=message_id,mentioned_user_id", accessToken, rows.toString(), "resolution=ignore-duplicates,return=minimal")
+            if (code in 200..299) ChatApiResult(true, true) else ChatApiResult(false, message = errorMessage(code, raw))
+        } catch (_: Exception) { ChatApiResult(false, message = "Сообщение отправлено, но не удалось сохранить упоминания.") }
+    }
+
     fun deleteGroupChat(accessToken: String, chatId: String): ChatApiResult<Boolean> {
         return try {
             val body = JSONObject().put("p_chat_id", chatId).toString()
@@ -1036,7 +1073,7 @@ object SupabaseChat {
             val messageId = after.id
             val expression = "or=(created_at.gt.$timestamp,and(created_at.eq.$timestamp,id.gt.$messageId))"
             val filter = URLEncoder.encode(expression.substringAfter("="), "UTF-8")
-            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id,silent&chat_id=eq.$id&or=$filter&order=created_at.asc,id.asc&limit=100"
+            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id,silent,topic_id&chat_id=eq.$id&or=$filter&order=created_at.asc,id.asc&limit=100"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
@@ -1048,7 +1085,8 @@ object SupabaseChat {
                     item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                     item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
                     item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
-                    item.optLong("attachment_size").takeIf { it > 0 }
+                    item.optLong("attachment_size").takeIf { it > 0 },
+                    topicId = item.optString("topic_id").takeIf { it.isNotBlank() && it != "null" }
                 )
             }
             ChatApiResult(true, rows)
@@ -1069,7 +1107,7 @@ object SupabaseChat {
             "&" + URLEncoder.encode(expression.substringBefore("="), "UTF-8") + "=" + URLEncoder.encode(expression.substringAfter("="), "UTF-8")
         }.orEmpty()
         val offsetFilter = if (beforeMessage == null) "&offset=$safeOffset" else ""
-        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id,silent&chat_id=eq.$id$cursorFilter&order=created_at.desc,id.desc&limit=100$offsetFilter"
+        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id,silent,topic_id&chat_id=eq.$id$cursorFilter&order=created_at.desc,id.desc&limit=100$offsetFilter"
         val (code, raw) = request("GET", path, accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val array = JSONArray(raw)
@@ -1084,7 +1122,8 @@ object SupabaseChat {
                 item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
                 item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
                 item.optLong("attachment_size").takeIf { it > 0 },
-                silent = item.optBoolean("silent", false)
+                silent = item.optBoolean("silent", false),
+                topicId = item.optString("topic_id").takeIf { it.isNotBlank() && it != "null" }
             )
         }
         ChatApiResult(true, messages.filterNot { it.id in hiddenIds }.reversed())
@@ -1135,6 +1174,26 @@ object SupabaseChat {
             ChatApiResult(true, combined.values.filterNot { it.id in hiddenIds }.sortedBy { it.createdAt }.takeLast(100))
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось выполнить поиск сообщений и файлов.")
+        }
+    }
+
+    fun searchHashtag(accessToken: String, chatId: String, rawTag: String): ChatApiResult<List<NexMessage>> {
+        return try {
+            val tag = rawTag.trim().removePrefix("#").lowercase()
+            if (!tag.matches(Regex("[a-z0-9_]{1,64}"))) {
+                return ChatApiResult(false, message = "Введите хештег в формате #название.")
+            }
+            val chat = URLEncoder.encode(chatId, "UTF-8")
+            val encodedTag = URLEncoder.encode(tag, "UTF-8")
+            val (code, raw) = request("GET", "/rest/v1/message_hashtags?select=message_id&chat_id=eq.$chat&tag=eq.$encodedTag&order=created_at.desc&limit=100", accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val ids = JSONArray(raw).let { rows -> (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("message_id")?.takeIf(String::isNotBlank) }.toSet() }
+            if (ids.isEmpty()) return ChatApiResult(true, emptyList())
+            val found = searchMessages(accessToken, chatId, "#$tag")
+            if (!found.success) return found
+            ChatApiResult(true, found.value.orEmpty().filter { it.id in ids })
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось выполнить поиск по хештегу.")
         }
     }
 
@@ -1203,7 +1262,7 @@ object SupabaseChat {
         }
     }
 
-    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String, replyToMessageId: String? = null, silent: Boolean = false): ChatApiResult<NexMessage> {
+    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String, replyToMessageId: String? = null, silent: Boolean = false, topicId: String? = null, notifyPush: Boolean = true): ChatApiResult<NexMessage> {
         return try {
         val cleanMessage = message.trim()
         if (cleanMessage.isEmpty()) {
@@ -1222,6 +1281,7 @@ object SupabaseChat {
             .put("message_type", "text")
             .put("silent", silent)
         if (!replyToMessageId.isNullOrBlank()) body.put("reply_to_message_id", replyToMessageId)
+        if (!topicId.isNullOrBlank()) body.put("topic_id", topicId)
         val (code, raw) = request("POST", "/rest/v1/messages", accessToken, body.toString(), "return=representation")
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val item = JSONArray(raw).optJSONObject(0)
@@ -1230,10 +1290,11 @@ object SupabaseChat {
             item.optString("id"), item.optString("chat_id"),
             item.optString("sender_id"), item.optString("body"),
             item.optString("created_at"),
-            silent = item.optBoolean("silent", false)
+            silent = item.optBoolean("silent", false),
+            topicId = item.optString("topic_id").takeIf { it.isNotBlank() && it != "null" }
         )
         // Push delivery is best-effort: a missing provider must never block sending a chat message.
-        runCatching {
+        if (notifyPush) runCatching {
             request("POST", "/push/notify", accessToken,
                 JSONObject().put("messageId", sent.id).toString())
         }
@@ -1243,6 +1304,17 @@ object SupabaseChat {
         }
     }
 
+
+    fun notifyMessageMentions(accessToken: String, messageId: String, mentionOnly: Boolean = true): ChatApiResult<Boolean> {
+        return try {
+            val payload = JSONObject().put("messageId", messageId).put("mentionOnly", mentionOnly).toString()
+            val (code, raw) = request("POST", "/push/notify", accessToken, payload)
+            if (code in 200..299) ChatApiResult(true, true)
+            else ChatApiResult(false, message = errorMessage(code, raw))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось отправить уведомления об упоминании.")
+        }
+    }
 
     fun createPoll(accessToken: String, chatId: String, senderId: String, question: String, options: List<String>): ChatApiResult<NexMessage> {
         return try {

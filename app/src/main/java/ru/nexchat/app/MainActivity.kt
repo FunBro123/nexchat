@@ -124,17 +124,25 @@ private suspend fun compressVideoForChat(context: android.content.Context, sourc
         }
     }
 
-private val Bg = Color(0xFF07111F)
-private val Panel = Color(0xCC182B45)
-private val Muted = Color(0xFF9BAFC8)
-private val Accent = Color(0xFF5C9DFF)
-private val Cyan = Color(0xFF8BD8FF)
-private val Green = Color(0xFF55DDB0)
+private val Bg = Color(0xFF080F1D)
+private val Panel = Color(0xD91A2D49)
+private val Muted = Color(0xFFA8B9D0)
+private val Accent = Color(0xFF65A7FF)
+private val Cyan = Color(0xFF9BE2FF)
+private val Green = Color(0xFF62E4B8)
 
 private fun Modifier.liquidGlass(shape: RoundedCornerShape = RoundedCornerShape(22.dp)): Modifier = this
     .clip(shape)
-    .background(Brush.linearGradient(listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .055f), Color(0xFF78BFFF).copy(alpha = .045f))))
-    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .30f), Color.White.copy(alpha = .075f), Color(0xFF8BCBFF).copy(alpha = .20f))), shape)
+    .background(Brush.linearGradient(listOf(
+        Color(0xFFB8DCFF).copy(alpha = .17f),
+        Color.White.copy(alpha = .075f),
+        Color(0xFF4F8DDA).copy(alpha = .09f)
+    )))
+    .border(1.dp, Brush.linearGradient(listOf(
+        Color.White.copy(alpha = .34f),
+        Color.White.copy(alpha = .10f),
+        Color(0xFF8BCBFF).copy(alpha = .25f)
+    )), shape)
 
 // Keep every chat returned by the server visible; titles are user data,
 // so the UI must not silently hide chats based on their names.
@@ -1289,14 +1297,14 @@ private fun NexChatApp() {
                                     if (result.success) groupMembers = result.value.orEmpty() else groupManageNotice = result.message
                                 }
                             }) else null,
-                            onSend = {
+                            onSend = { topicId, mentionedUserIds ->
                                 val text = draft.trim()
                                 if (text.isNotEmpty() && !sendingMessage) {
                                     sendingMessage = true
                                     scope.launch {
                                         try {
                                             val result = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id, silentSendEnabled)
+                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id, silentSendEnabled, topicId, mentionedUserIds.isEmpty())
                                             }
                                             if (!result.success) {
                                                 // Не очищаем поле: пользователь сможет исправить или повторить отправку.
@@ -1311,6 +1319,16 @@ private fun NexChatApp() {
                                                 notice = ""
                                                 // Сразу показываем подтверждённое сервером сообщение — не ждём следующего опроса.
                                                 result.value?.let { sentMessage ->
+                                                    if (mentionedUserIds.isNotEmpty()) {
+                                                        val mentionResult = withContext(Dispatchers.IO) { SupabaseChat.insertMessageMentions(active.accessToken, sentMessage.id, chat.id, mentionedUserIds) }
+                                                        if (mentionResult.success) {
+                                                            withContext(Dispatchers.IO) { SupabaseChat.notifyMessageMentions(active.accessToken, sentMessage.id, mentionOnly = true) }
+                                                        } else {
+                                                            notice = mentionResult.message
+                                                            // If mention indexing failed, fall back to ordinary chat notification.
+                                                            withContext(Dispatchers.IO) { SupabaseChat.notifyMessageMentions(active.accessToken, sentMessage.id, mentionOnly = false) }
+                                                        }
+                                                    }
                                                     messages = (messages + sentMessage)
                                                         .distinctBy { it.id }
                                                         .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
@@ -2469,11 +2487,18 @@ private fun VideoMessageRecorder(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String, callNotice: String,
-    draft: String, onDraft: (String) -> Unit, silentSendEnabled: Boolean, onToggleSilentSend: () -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, availableChats: List<NexChat>, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
+    draft: String, onDraft: (String) -> Unit, silentSendEnabled: Boolean, onToggleSilentSend: () -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, availableChats: List<NexChat>, sendingMessage: Boolean, onSend: (String?, List<String>) -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    fun mentionedMemberIds(body: String, members: List<NexGroupMember>): List<String> {
+        val names = Regex("(?<![A-Za-z0-9_])@([A-Za-z0-9_]{3,32})")
+            .findAll(body).map { it.groupValues[1].lowercase() }.toSet()
+        return members.filter { it.username.lowercase() in names }.map { it.userId }.distinct()
+    }
+
+
     val scope = rememberCoroutineScope()
     var messageSearchActive by remember(chat.id) { mutableStateOf(false) }
     var messageSearchQuery by remember(chat.id) { mutableStateOf("") }
@@ -2483,8 +2508,13 @@ private fun ChatScreen(
     var pollVotes by remember(chat.id) { mutableStateOf(emptyList<NexPollVote>()) }
     var selectedMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
     var locallyHiddenMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
-    val displayedMessages = (if (messageSearchActive) messageSearchResults else messages).filterNot { it.id in locallyHiddenMessageIds }
     var groupRoster by remember(chat.id) { mutableStateOf(emptyList<NexGroupMember>()) }
+    var groupTopics by remember(chat.id) { mutableStateOf(emptyList<NexGroupTopic>()) }
+    var activeTopicId by remember(chat.id) { mutableStateOf<String?>(null) }
+    var topicMenuExpanded by remember(chat.id) { mutableStateOf(false) }
+    var showCreateTopicDialog by remember(chat.id) { mutableStateOf(false) }
+    var topicNameDraft by remember(chat.id) { mutableStateOf("") }
+    val displayedMessages = (if (messageSearchActive) messageSearchResults else messages).filterNot { it.id in locallyHiddenMessageIds }.filter { activeTopicId == null || it.topicId == activeTopicId }
     var typingCount by remember(chat.id) { mutableIntStateOf(0) }
     var reactionCounts by remember(chat.id) { mutableStateOf<Map<String, Map<String, Int>>>(emptyMap()) }
     val messageIdsForReactions = messages.joinToString(",") { it.id }
@@ -2496,6 +2526,15 @@ private fun ChatScreen(
                 delay(20_000L)
             }
         } else groupRoster = emptyList()
+    }
+    LaunchedEffect(chat.id, accessToken, chat.isGroup) {
+        if (chat.isGroup) {
+            val loaded = withContext(Dispatchers.IO) { SupabaseChat.listGroupTopics(accessToken, chat.id) }
+            if (loaded.success) groupTopics = loaded.value.orEmpty()
+        } else {
+            groupTopics = emptyList()
+            activeTopicId = null
+        }
     }
     LaunchedEffect(chat.id, accessToken, currentUserId, draft) {
         if (draft.isNotBlank()) withContext(Dispatchers.IO) { SupabaseChat.publishTyping(accessToken, chat.id, currentUserId) }
@@ -2768,6 +2807,25 @@ private fun ChatScreen(
             }
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
         }
+        if (chat.isGroup) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    OutlinedButton(onClick = { topicMenuExpanded = true }) {
+                        Text(groupTopics.firstOrNull { it.id == activeTopicId }?.let { "${it.icon} ${it.name}" } ?: "💬 Все сообщения")
+                    }
+                    DropdownMenu(expanded = topicMenuExpanded, onDismissRequest = { topicMenuExpanded = false }) {
+                        DropdownMenuItem(text = { Text("💬 Все сообщения") }, onClick = { activeTopicId = null; topicMenuExpanded = false })
+                        groupTopics.forEach { topic ->
+                            DropdownMenuItem(text = { Text("${topic.icon} ${topic.name}") }, onClick = { activeTopicId = topic.id; topicMenuExpanded = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (groupRoster.firstOrNull { it.userId == currentUserId }?.isAdmin == true) {
+                    TextButton(onClick = { topicNameDraft = ""; showCreateTopicDialog = true }) { Text("+ Тема", color = Cyan) }
+                }
+            }
+        }
         HorizontalDivider(color = Color(0xFF1B2638))
         if (selectedMessageIds.isNotEmpty()) {
             Row(
@@ -2803,7 +2861,7 @@ private fun ChatScreen(
                     onValueChange = { messageSearchQuery = it.take(120) },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("Поиск по сообщениям") },
+                    label = { Text("Поиск по сообщениям или #хештегу") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White, unfocusedTextColor = Color.White,
@@ -2819,12 +2877,14 @@ private fun ChatScreen(
                         scope.launch {
                             messageSearchBusy = true
                             messageSearchStatus = "Ищем…"
+                            val query = messageSearchQuery.trim()
                             val result = withContext(Dispatchers.IO) {
-                                SupabaseChat.searchMessages(accessToken, chat.id, messageSearchQuery)
+                                if (query.startsWith("#")) SupabaseChat.searchHashtag(accessToken, chat.id, query)
+                                else SupabaseChat.searchMessages(accessToken, chat.id, query)
                             }
                             if (result.success) {
                                 messageSearchResults = result.value.orEmpty()
-                                messageSearchStatus = "Найдено: ${messageSearchResults.size}"
+                                messageSearchStatus = if (query.startsWith("#")) "По хештегу найдено: ${messageSearchResults.size}" else "Найдено: ${messageSearchResults.size}"
                             } else {
                                 messageSearchStatus = result.message
                             }
@@ -3165,13 +3225,33 @@ private fun ChatScreen(
                 Icon(Icons.Default.Mic, "Записать голосовое", tint = Cyan)
             }
             IconButton(
-                onClick = { if (recording) finishVoiceAndSend() else onSend() },
+                onClick = { if (recording) finishVoiceAndSend() else onSend(activeTopicId, mentionedMemberIds(draft, groupRoster)) },
                 enabled = !sendingMessage && (recording || draft.isNotBlank())
             ) {
                 Icon(Icons.Default.Send, if (recording) "Завершить запись и отправить голосовое" else if (sendingMessage) "Отправка" else "Отправить",
                     tint = if (sendingMessage) Muted else Cyan)
             }
         }
+    }
+    if (showCreateTopicDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCreateTopicDialog = false },
+            title = { Text("Новая тема группы") },
+            text = { OutlinedTextField(value = topicNameDraft, onValueChange = { topicNameDraft = it.take(64) }, label = { Text("Название темы") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = topicNameDraft.trim()
+                    if (name.isNotEmpty()) scope.launch {
+                        val created = withContext(Dispatchers.IO) { SupabaseChat.createGroupTopic(accessToken, chat.id, name) }
+                        if (created.success) {
+                            created.value?.let { topic -> groupTopics = groupTopics + topic; activeTopicId = topic.id }
+                            showCreateTopicDialog = false
+                        } else recordNotice = created.message
+                    }
+                }, enabled = topicNameDraft.trim().isNotEmpty()) { Text("Создать") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateTopicDialog = false }) { Text("Отмена") } }
+        )
     }
     if (showPollDialog) {
         androidx.compose.material3.AlertDialog(
