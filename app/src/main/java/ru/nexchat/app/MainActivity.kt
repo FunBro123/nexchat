@@ -1318,7 +1318,7 @@ private fun NexChatApp() {
                                                         } else {
                                                             notice = mentionResult.message
                                                             // If mention indexing failed, fall back to ordinary chat notification.
-                                                            withContext(Dispatchers.IO) { SupabaseChat.notifyMessageMentions(active.accessToken, sentMessage.id) }
+                                                            withContext(Dispatchers.IO) { SupabaseChat.notifyMessageMentions(active.accessToken, sentMessage.id, mentionOnly = false) }
                                                         }
                                                     }
                                                     messages = (messages + sentMessage)
