@@ -229,7 +229,11 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
         json(res, 404, { error: "Message not found" });
         return true;
       }
-      if (message.silent === true) {\n        json(res, 200, { ok: true, delivered: 0, suppressed: "silent" });\n        return true;\n      }\n      const members = await db("/rest/v1/chat_members?select=user_id&chat_id=eq." + encodeURIComponent(message.chat_id) +
+      if (message.silent === true) {
+        json(res, 200, { ok: true, delivered: 0, suppressed: "silent" });
+        return true;
+      }
+      const members = await db("/rest/v1/chat_members?select=user_id&chat_id=eq." + encodeURIComponent(message.chat_id) +
         "&user_id=neq." + encodeURIComponent(user.id));
       const recipientIds = [...new Set((members || []).map(row => row.user_id).filter(Boolean))];
       if (!recipientIds.length) {
