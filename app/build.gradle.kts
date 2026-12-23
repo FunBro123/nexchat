@@ -68,6 +68,17 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
+
+configurations.configureEach {
+    val unifiedPushTink = "com.google.crypto.tink:tink-android:1.20.0"
+    resolutionStrategy {
+        force(unifiedPushTink)
+        dependencySubstitution {
+            substitute(module("com.google.crypto.tink:tink")).using(module(unifiedPushTink))
+        }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.09.00"))
     implementation("androidx.activity:activity-compose:1.9.2")
