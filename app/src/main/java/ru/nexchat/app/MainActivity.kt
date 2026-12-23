@@ -276,6 +276,7 @@ private fun NexChatApp() {
                 if (me.success && me.value != null) {
                     withContext(Dispatchers.IO) { SessionStore.save(context, active) }
                     NexBackgroundService.start(context)
+                    NexUnifiedPushManager.registerIfAvailable(context)
                     session = active
                     SupabaseChat.setAccessToken(active.accessToken)
                     userId = me.value.id
@@ -745,6 +746,7 @@ private fun NexChatApp() {
                                 if (me.success && me.value != null) {
                                     withContext(Dispatchers.IO) { SessionStore.save(context, active) }
                                     NexBackgroundService.start(context)
+                    NexUnifiedPushManager.registerIfAvailable(context)
                                     session = active
                                     SupabaseChat.setAccessToken(active.accessToken)
                                     userId = me.value.id
