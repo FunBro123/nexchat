@@ -6,8 +6,6 @@ self.addEventListener('push', event => {
     body: 'У вас новое сообщение',
     tag: 'nexchat-' + String(payload.chatId || 'messages'),
     data: { chatId: payload.chatId || null },
-    icon: './icon-192.png',
-    badge: './icon-192.png'
   }));
 });
 
