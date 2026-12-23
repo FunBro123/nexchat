@@ -211,13 +211,27 @@ AS $$ SELECT EXISTS (
 ) $$;
 CREATE OR REPLACE FUNCTION public.is_community_owner(p_community_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
-AS $$ SELECT EXISTS (
+AS $ SELECT EXISTS (
   SELECT 1 FROM public.communities c
   WHERE c.id=p_community_id AND c.owner_id=auth.uid()
-) $$;
+) $;
+CREATE OR REPLACE FUNCTION public.is_community_admin(p_community_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $ SELECT EXISTS (
+  SELECT 1 FROM public.community_members cm
+  WHERE cm.community_id=p_community_id AND cm.user_id=auth.uid() AND cm.role IN ('owner','admin')
+) $;
+CREATE OR REPLACE FUNCTION public.is_community_public(p_community_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
+AS $ SELECT EXISTS (
+  SELECT 1 FROM public.communities c
+  WHERE c.id=p_community_id AND c.visibility='public'
+) $;
 GRANT USAGE ON SCHEMA private TO authenticated;
 GRANT EXECUTE ON FUNCTION private.can_join_community(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_community_owner(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_community_admin(uuid) TO authenticated;
+GRANT EXECUTE ON FUNCTION public.is_community_public(uuid) TO authenticated;
 GRANT SELECT, INSERT ON public.communities, public.community_members, public.community_channels TO authenticated;
 ALTER TABLE public.communities ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.community_members ENABLE ROW LEVEL SECURITY;
@@ -226,10 +240,7 @@ CREATE POLICY "Users create own communities" ON public.communities
   FOR INSERT TO authenticated WITH CHECK (owner_id=auth.uid());
 CREATE POLICY "Visible communities" ON public.communities
   FOR SELECT TO authenticated USING (
-    visibility='public' OR owner_id=auth.uid() OR EXISTS (
-      SELECT 1 FROM public.community_members cm
-      WHERE cm.community_id=communities.id AND cm.user_id=auth.uid()
-    )
+    visibility='public' OR owner_id=auth.uid() OR public.is_community_admin(id)
   );
 CREATE POLICY "Join public communities or own community" ON public.community_members
   FOR INSERT TO authenticated WITH CHECK (
@@ -238,10 +249,7 @@ CREATE POLICY "Join public communities or own community" ON public.community_mem
   );
 CREATE POLICY "Visible community memberships" ON public.community_members
   FOR SELECT TO authenticated USING (
-    user_id=auth.uid() OR EXISTS (
-      SELECT 1 FROM public.communities c
-      WHERE c.id=community_members.community_id AND c.visibility='public'
-    )
+    user_id=auth.uid() OR public.is_community_admin(community_id) OR public.is_community_public(community_id)
   );
 CREATE POLICY "Members create channels" ON public.community_channels
   FOR INSERT TO authenticated WITH CHECK (
