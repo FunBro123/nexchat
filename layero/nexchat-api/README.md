@@ -71,3 +71,14 @@ Endpoints:
 - `POST /push/notify`: authenticated sender submits a just-created `messageId`; the API verifies message ownership, resolves chat members, respects per-chat mute preferences, and sends an encrypted generic sync event (not message text).
 
 The sender uses Web Push encryption (RFC 8291 / `aes128gcm`) and VAPID. Invalid/expired subscriptions are pruned. Endpoints are checked for HTTPS and non-public IP destinations to reduce SSRF risk. Push remains optional; the existing polling path must remain enabled until device/browser delivery tests pass.
+
+## Firebase Cloud Messaging (Android)
+
+Android FCM tokens are registered through the authenticated `/push/fcm/register` endpoint. The API validates the Supabase session, stores only an AES-256-GCM encrypted token plus its SHA-256 lookup hash in `public.fcm_device_tokens`, and revokes the token on logout. The table has RLS enabled and no client-role grants.
+
+For server-side delivery, configure these variables in the private Render environment:
+
+- `FIREBASE_PROJECT_ID=nexchat-4cc38`
+- `FIREBASE_SERVICE_ACCOUNT_JSON`: the complete service-account JSON value for this Firebase project. Keep it only in the server's secret environment; never commit it or put it in Android/Web configuration.
+
+The API sends generic notification text only (no message body or personal content). FCM delivery is optional until the server credential is configured. Existing Web Push and UnifiedPush remain supported. Web Firebase Messaging requires a separately registered Firebase Web app and its public web config/VAPID key; those are not part of the Android client config.
