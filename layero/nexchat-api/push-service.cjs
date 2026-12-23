@@ -105,10 +105,16 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
   const encryptionRaw = env.NEXCHAT_PUSH_ENCRYPTION_KEY || "";
   const encryptionKey = Buffer.from(encryptionRaw, "base64");
   const anonKey = env.SUPABASE_ANON_KEY || env.SUPABASE_PUBLISHABLE_KEY || "";
-  const configured = Boolean(publicKey && privateKey && serviceKey && encryptionKey.length === 32);
+  let vapidValid = false;
   if (publicKey && privateKey) {
-    webPush.setVapidDetails(subject, publicKey, privateKey);
+    try {
+      webPush.setVapidDetails(subject, publicKey, privateKey);
+      vapidValid = true;
+    } catch (error) {
+      logger.error("Invalid NEXCHAT VAPID configuration:", error?.message || error);
+    }
   }
+  const configured = Boolean(vapidValid && serviceKey && encryptionKey.length === 32);
 
   async function authenticate(req) {
     const token = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/i)?.[1];
