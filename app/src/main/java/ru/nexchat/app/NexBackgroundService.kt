@@ -149,6 +149,7 @@ class NexBackgroundService : Service() {
                             val unseen = recent.filter { it.senderId != userId }
                                 .dropWhile { it.id != previous }.drop(1)
                             unseen.takeLast(3).forEach { message ->
+                                if (message.silent) return@forEach
                                 val body = message.body.ifBlank { message.attachmentName ?: "Вложение" }
                                 val wasPushed = prefs.getBoolean("push_${message.id}", false)
                                 if (wasPushed) {

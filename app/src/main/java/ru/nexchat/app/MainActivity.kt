@@ -190,6 +190,7 @@ private fun NexChatApp() {
     var loadingOlderMessages by remember { mutableStateOf(false) }
     var noOlderMessages by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
+    var silentSendEnabled by remember { mutableStateOf(false) }
     var replyingToMessage by remember { mutableStateOf<NexMessage?>(null) }
     var sendingMessage by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
@@ -1127,7 +1128,7 @@ private fun NexChatApp() {
                             chat = chat, messages = messages, callHistory = chatCallHistory,
                             currentUserId = userId, accessToken = active.accessToken,
                             callNotice = callNotice,
-                            draft = draft, onDraft = { draft = it }, replyingToMessage = replyingToMessage, onReplyMessage = { replyingToMessage = it }, availableChats = chats, sendingMessage = sendingMessage,
+                            draft = draft, onDraft = { draft = it }, silentSendEnabled = silentSendEnabled, onToggleSilentSend = { silentSendEnabled = !silentSendEnabled }, replyingToMessage = replyingToMessage, onReplyMessage = { replyingToMessage = it }, availableChats = chats, sendingMessage = sendingMessage,
                             loadingOlderMessages = loadingOlderMessages,
                             noOlderMessages = noOlderMessages,
                             onLoadOlder = {
@@ -1295,7 +1296,7 @@ private fun NexChatApp() {
                                     scope.launch {
                                         try {
                                             val result = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id)
+                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id, silentSendEnabled)
                                             }
                                             if (!result.success) {
                                                 // Не очищаем поле: пользователь сможет исправить или повторить отправку.
@@ -1304,6 +1305,7 @@ private fun NexChatApp() {
                                                 // Не стираем текст, который пользователь мог набрать,
                                                 // пока предыдущая отправка выполнялась.
                                                 if (draft.trim() == text) draft = ""
+                                                silentSendEnabled = false
                                                 replyingToMessage = null
                                                 withContext(Dispatchers.IO) { SupabaseChat.deleteChatDraft(active.accessToken, chat.id, userId) }
                                                 notice = ""
@@ -2467,7 +2469,7 @@ private fun VideoMessageRecorder(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String, callNotice: String,
-    draft: String, onDraft: (String) -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, availableChats: List<NexChat>, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
+    draft: String, onDraft: (String) -> Unit, silentSendEnabled: Boolean, onToggleSilentSend: () -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, availableChats: List<NexChat>, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
@@ -3153,6 +3155,7 @@ private fun ChatScreen(
                 Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent)
             }
             IconButton(onClick = { showPollDialog = true }, enabled = !recording) { Text("📊", fontSize = 19.sp) }
+            IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
             IconButton(
