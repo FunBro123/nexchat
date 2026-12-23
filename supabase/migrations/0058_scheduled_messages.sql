@@ -80,7 +80,10 @@ BEGIN
     FROM public.scheduled_messages AS sm
     WHERE sm.status = 'pending'
       AND sm.scheduled_for <= now()
-      AND public.is_chat_member_for_user(sm.chat_id, sm.sender_id)
+      AND EXISTS (
+        SELECT 1 FROM public.chat_members AS cm
+        WHERE cm.chat_id = sm.chat_id AND cm.user_id = sm.sender_id
+      )
     ORDER BY sm.scheduled_for, sm.id
     FOR UPDATE SKIP LOCKED
     LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100)
