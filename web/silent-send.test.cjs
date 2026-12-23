@@ -32,7 +32,7 @@ test('Android exposes quiet-send control and sends the flag through the authenti
 test('Push API and Android polling suppress notifications for silent messages', () => {
   assert.match(push, /select=id,chat_id,sender_id,silent/);
   assert.match(push, /message\.silent === true/);
-  assert.match(androidChat, /silent&chat_id=/);
+  assert.match(androidChat, /silent(?:,topic_id)?&chat_id=/);
   assert.match(androidService, /if \(message\.silent\) return@forEach/);
 });
 
