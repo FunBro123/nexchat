@@ -2847,7 +2847,7 @@ private fun ChatScreen(
                     onValueChange = { messageSearchQuery = it.take(120) },
                     modifier = Modifier.weight(1f),
                     singleLine = true,
-                    label = { Text("Поиск по сообщениям") },
+                    label = { Text("Поиск по сообщениям или #хештегу") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White, unfocusedTextColor = Color.White,
@@ -2863,12 +2863,14 @@ private fun ChatScreen(
                         scope.launch {
                             messageSearchBusy = true
                             messageSearchStatus = "Ищем…"
+                            val query = messageSearchQuery.trim()
                             val result = withContext(Dispatchers.IO) {
-                                SupabaseChat.searchMessages(accessToken, chat.id, messageSearchQuery)
+                                if (query.startsWith("#")) SupabaseChat.searchHashtag(accessToken, chat.id, query)
+                                else SupabaseChat.searchMessages(accessToken, chat.id, query)
                             }
                             if (result.success) {
                                 messageSearchResults = result.value.orEmpty()
-                                messageSearchStatus = "Найдено: ${messageSearchResults.size}"
+                                messageSearchStatus = if (query.startsWith("#")) "По хештегу найдено: ${messageSearchResults.size}" else "Найдено: ${messageSearchResults.size}"
                             } else {
                                 messageSearchStatus = result.message
                             }
