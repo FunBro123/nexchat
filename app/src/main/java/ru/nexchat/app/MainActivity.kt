@@ -124,17 +124,39 @@ private suspend fun compressVideoForChat(context: android.content.Context, sourc
         }
     }
 
-private val Bg = Color(0xFF07111F)
-private val Panel = Color(0xCC182B45)
-private val Muted = Color(0xFF9BAFC8)
-private val Accent = Color(0xFF5C9DFF)
-private val Cyan = Color(0xFF8BD8FF)
-private val Green = Color(0xFF55DDB0)
+// NEXCHAT Liquid Glass palette — shared visual language with the web client.
+private val Bg = Color(0xFF080D19)
+private val Panel = Color(0xD9162033)
+private val Muted = Color(0xFFA5B3C9)
+private val Accent = Color(0xFF6AA8FF)
+private val Cyan = Color(0xFF9ADFFF)
+private val Green = Color(0xFF62E0B4)
+private val GlassHighlight = Color(0xFFB8D8FF)
+private val GlassEdge = Color(0xFF82B9FF)
 
 private fun Modifier.liquidGlass(shape: RoundedCornerShape = RoundedCornerShape(22.dp)): Modifier = this
     .clip(shape)
-    .background(Brush.linearGradient(listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .055f), Color(0xFF78BFFF).copy(alpha = .045f))))
-    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .30f), Color.White.copy(alpha = .075f), Color(0xFF8BCBFF).copy(alpha = .20f))), shape)
+    .background(
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = .17f),
+                Color.White.copy(alpha = .075f),
+                GlassHighlight.copy(alpha = .055f),
+                Color(0xFF7568E8).copy(alpha = .035f)
+            )
+        )
+    )
+    .border(
+        1.dp,
+        Brush.linearGradient(
+            listOf(
+                Color.White.copy(alpha = .34f),
+                Color.White.copy(alpha = .10f),
+                GlassEdge.copy(alpha = .24f)
+            )
+        ),
+        shape
+    )
 
 // Keep every chat returned by the server visible; titles are user data,
 // so the UI must not silently hide chats based on their names.
