@@ -7,6 +7,31 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object NexUnifiedPushManager {
+    fun unregister(context: Context, accessToken: String) {
+        val app = context.applicationContext
+        val prefs = app.getSharedPreferences("nexchat_unified_push", Context.MODE_PRIVATE)
+        val endpoint = prefs.getString("endpoint", null)
+        if (!endpoint.isNullOrBlank() && accessToken.isNotBlank()) {
+            runCatching {
+                val payload = JSONObject().put("endpoint", endpoint)
+                val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/push/unregister")
+                    .openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    doOutput = true
+                    setRequestProperty("Authorization", "Bearer $accessToken")
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                connection.outputStream.use { it.write(payload.toString().toByteArray(Charsets.UTF_8)) }
+                connection.responseCode
+                connection.disconnect()
+            }
+        }
+        prefs.edit().remove("endpoint").apply()
+        runCatching { UnifiedPush.unregister(app) }
+    }
+
     fun registerIfAvailable(context: Context) {
         Thread {
             val publicKey = runCatching {
