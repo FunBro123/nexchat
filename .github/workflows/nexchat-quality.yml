@@ -103,6 +103,9 @@ jobs:
       - name: Check migration files
         run: |
           set -euo pipefail
+          test -s supabase/migrations/0056_push_subscriptions.sql
+          grep -q "enable row level security" supabase/migrations/0056_push_subscriptions.sql
+          grep -q "revoke all on table public.push_subscriptions" supabase/migrations/0056_push_subscriptions.sql
           test -s supabase/migrations/0037_revoke_anon_group_rpc_access.sql
           grep -q "revoke execute on function public.delete_group_chat" supabase/migrations/0037_revoke_anon_group_rpc_access.sql
           grep -q "revoke execute on function public.is_chat_member" supabase/migrations/0037_revoke_anon_group_rpc_access.sql
