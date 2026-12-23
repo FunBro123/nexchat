@@ -180,7 +180,7 @@ VALUES
  ('f0000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001',
   '00000000-0000-0000-0000-00000000000a','scheduled hello',now()+interval '1 second',
   'a0000000-0000-0000-0000-000000000001');
-DO $ BEGIN
+DO $$ BEGIN
   BEGIN
     INSERT INTO public.scheduled_messages(chat_id,sender_id,body,scheduled_for)
     VALUES ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000b',
@@ -188,14 +188,14 @@ DO $ BEGIN
     RAISE EXCEPTION 'scheduled message sender spoofing was accepted';
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
-END $;
+END $$;
 RESET ROLE;
 
 -- Only the service role may dispatch. The RPC atomically creates the message and marks its queue row sent.
 SET ROLE service_role;
 SELECT set_config('request.jwt.claim.role','service_role',false);
 SELECT pg_sleep(1.1);
-DO $ DECLARE dispatched integer; BEGIN
+DO $$ DECLARE dispatched integer; BEGIN
   SELECT count(*) INTO dispatched FROM public.dispatch_due_scheduled_messages(50);
   IF dispatched <> 1 THEN RAISE EXCEPTION 'expected one scheduled message to dispatch, got %', dispatched; END IF;
   IF NOT EXISTS (SELECT 1 FROM public.scheduled_messages WHERE id='f0000000-0000-0000-0000-000000000001' AND status='sent' AND message_id IS NOT NULL) THEN
@@ -204,7 +204,7 @@ DO $ DECLARE dispatched integer; BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.messages WHERE body='scheduled hello' AND reply_to_message_id='a0000000-0000-0000-0000-000000000001') THEN
     RAISE EXCEPTION 'scheduled message was not created with its reply reference';
   END IF;
-END $;
+END $$;
 RESET ROLE;
 
 DO $silent$ BEGIN
