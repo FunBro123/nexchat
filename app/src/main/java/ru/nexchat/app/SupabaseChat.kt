@@ -795,7 +795,7 @@ object SupabaseChat {
 
     private fun loadHiddenMessageIds(accessToken: String): Set<String> {
         val (code, raw) = request("GET", "/rest/v1/message_hidden_for_users?select=message_id", accessToken)
-        if (code !in 200..299) return emptySet()
+        if (code !in 200..299) throw java.io.IOException(errorMessage(code, raw))
         val rows = JSONArray(raw)
         return (0 until rows.length()).mapNotNull { rows.optJSONObject(it)?.optString("message_id")?.takeIf(String::isNotBlank) }.toSet()
     }
@@ -811,7 +811,7 @@ object SupabaseChat {
                 "/rest/v1/message_hidden_for_users?on_conflict=user_id,message_id",
                 accessToken,
                 rows.toString(),
-                "resolution=merge-duplicates,return=minimal"
+                "resolution=ignore-duplicates,return=minimal"
             )
             if (code in 200..299) ChatApiResult(true, true) else ChatApiResult(false, message = errorMessage(code, raw))
         } catch (_: Exception) {
