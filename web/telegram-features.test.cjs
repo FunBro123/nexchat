@@ -26,6 +26,7 @@ test('Android client can load/create group topics and persist topic-scoped messa
   assert.match(android, /topic_id/);
   assert.match(ui, /Новая тема группы/);
   assert.match(ui, /onSend\(activeTopicId, mentionedMemberIds/);
+  assert.match(ui, /notifyMessageMentions\(active\.accessToken, sentMessage\.id, mentionOnly = true\)/);
 });
 
 test('Android exposes indexed hashtag search in the chat search field', () => {
