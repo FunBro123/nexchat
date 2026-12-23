@@ -82,6 +82,10 @@ INSERT INTO public.messages(id,chat_id,sender_id,body,message_type,silent) VALUE
  ('b0000000-0000-0000-0000-000000000002','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000b','reply','text',true),
  ('c0000000-0000-0000-0000-000000000003','20000000-0000-0000-0000-000000000002','00000000-0000-0000-0000-00000000000c','private','text',false),
  ('d0000000-0000-0000-0000-000000000004','10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000a','{"question":"Favourite colour?","options":["Blue","Green"]}','poll',false);
+-- Existing clients that omit the new column must keep normal notifications by default.
+INSERT INTO public.messages(id,chat_id,sender_id,body,message_type)
+VALUES ('e0000000-0000-0000-0000-000000000005','10000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-00000000000a','default delivery','text');
 
 -- User A: edit own recent message; all new per-user rows remain scoped.
 SET ROLE authenticated;
@@ -166,7 +170,7 @@ DO $ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='b0000000-0000-0000-0000-000000000002' AND silent=true) THEN
     RAISE EXCEPTION 'silent message flag was not persisted';
   END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='a0000000-0000-0000-0000-000000000001' AND silent=false) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='e0000000-0000-0000-0000-000000000005' AND silent=false) THEN
     RAISE EXCEPTION 'existing message did not default to normal delivery';
   END IF;
 END $;
