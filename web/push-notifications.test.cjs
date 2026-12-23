@@ -22,7 +22,7 @@ test("Web Push is opt-in and uses the signed-in access token", () => {
 test("message types request push delivery with mention-only targeting when needed", () => {
   assert.ok(web.includes("notifyPushMessage(sentMessage?.id,mentionIds.length>0)"));
   assert.ok(web.includes("notifyPushMessage(forwardedMessage?.id)"));
-  assert.ok(web.includes("async function notifyPushMessage(messageId, mentionOnly = false)"));
+  assert.ok(web.includes("async function notifyPushMessage(messageId,mentionOnly=false)"));
   assert.ok(web.includes("mentionOnly"));
 });
 
