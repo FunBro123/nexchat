@@ -87,6 +87,8 @@ jobs:
         run: node --test web/silent-send.test.cjs
       - name: Test web mirror and story audience parity
         run: node --test web/client-parity.test.cjs
+      - name: Prevent premature E2EE claims in clients
+        run: node --test web/e2ee-claims.test.cjs
   api:
     name: Validate API proxy
     runs-on: ubuntu-latest
