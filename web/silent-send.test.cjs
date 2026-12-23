@@ -24,7 +24,7 @@ test('Web and GitHub Pages clients expose a quiet-send toggle and persist its fl
 test('Android exposes quiet-send control and sends the flag through the authenticated message request', () => {
   assert.match(androidUi, /silentSendEnabled = silentSendEnabled/);
   assert.match(androidUi, /onToggleSilentSend/);
-  assert.match(androidUi, /SupabaseChat\.sendMessage\([^\n]*silentSendEnabled(?:, topicId)?\)/);
+  assert.match(androidUi, /SupabaseChat\.sendMessage\([^\n]*silentSendEnabled, topicId, mentionedUserIds\.isEmpty\(\)\)/);
   assert.match(androidChat, /silent: Boolean = false/);
   assert.match(androidChat, /\.put\("silent", silent\)/);
 });
