@@ -1221,11 +1221,17 @@ object SupabaseChat {
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val item = JSONArray(raw).optJSONObject(0)
             ?: return ChatApiResult(false, message = "Сервер не вернул отправленное сообщение.")
-        ChatApiResult(true, NexMessage(
+        val sent = NexMessage(
             item.optString("id"), item.optString("chat_id"),
             item.optString("sender_id"), item.optString("body"),
             item.optString("created_at")
-        ))
+        )
+        // Push delivery is best-effort: a missing provider must never block sending a chat message.
+        runCatching {
+            request("POST", "/push/notify", accessToken,
+                JSONObject().put("messageId", sent.id).toString())
+        }
+        ChatApiResult(true, sent)
     } catch (_: Exception) {
         ChatApiResult(false, message = "Не удалось отправить сообщение. Проверь интернет.")
         }
