@@ -57,9 +57,9 @@ test('scheduled send is available on Android and both synchronized web clients',
   assert.ok(androidChat.includes('fun scheduleMessage('));
   assert.ok(androidChat.includes('fun listScheduledMessages('));
   assert.ok(androidChat.includes('fun cancelScheduledMessage('));
-  assert.match(androidUi, /Отложенное сообщение/);
-  assert.match(web, /id="scheduled-open"/);
-  assert.match(web, /id="schedule-send"/);
+  assert.ok(androidUi.includes('Отложенное сообщение'));
+  assert.ok(web.includes('id="scheduled-open"'));
+  assert.ok(web.includes('id="schedule-send"'));
   assert.ok(web.includes('async function scheduleDraft()'));
   assert.ok(web.includes("from('scheduled_messages')"));
   assert.equal(web, docs, 'Android companion web clients must remain synchronized');
@@ -67,7 +67,7 @@ test('scheduled send is available on Android and both synchronized web clients',
 
 test('scheduled dispatcher endpoint requires a secret and server-side service role key', () => {
   assert.ok(scheduledApi.includes('/internal/scheduled-messages/run'));
-  assert.match(scheduledApi, /NEXCHAT_SCHEDULER_SECRET/);
-  assert.match(scheduledApi, /SUPABASE_SERVICE_ROLE_KEY/);
-  assert.match(scheduledApi, /timingSafeEqual/);
+  assert.ok(scheduledApi.includes('NEXCHAT_SCHEDULER_SECRET'));
+  assert.ok(scheduledApi.includes('SUPABASE_SERVICE_ROLE_KEY'));
+  assert.ok(scheduledApi.includes('timingSafeEqual'));
 });
