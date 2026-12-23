@@ -19,10 +19,11 @@ test("Web Push is opt-in and uses the signed-in access token", () => {
   assert.ok(web.includes("platform:'web'"));
 });
 
-test("message types request push delivery", () => {
-  assert.ok(web.includes("notifyPushMessage(sentMessage?.id)"));
+test("message types request push delivery with mention-only targeting when needed", () => {
+  assert.ok(web.includes("notifyPushMessage(sentMessage?.id,mentionIds.length>0)"));
   assert.ok(web.includes("notifyPushMessage(forwardedMessage?.id)"));
-  assert.ok(web.includes("async function notifyPushMessage(messageId)"));
+  assert.ok(web.includes("async function notifyPushMessage(messageId, mentionOnly = false)"));
+  assert.ok(web.includes("mentionOnly"));
 });
 
 test("push payload contains only sync identifiers, not message content", () => {
