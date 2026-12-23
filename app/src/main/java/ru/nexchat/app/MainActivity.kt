@@ -1304,6 +1304,7 @@ private fun NexChatApp() {
                                                 // Не стираем текст, который пользователь мог набрать,
                                                 // пока предыдущая отправка выполнялась.
                                                 if (draft.trim() == text) draft = ""
+                                                silentSendEnabled = false
                                                 replyingToMessage = null
                                                 withContext(Dispatchers.IO) { SupabaseChat.deleteChatDraft(active.accessToken, chat.id, userId) }
                                                 notice = ""
@@ -3152,7 +3153,8 @@ private fun ChatScreen(
             IconButton(onClick = { requestVideoMessage() }, enabled = !recording) {
                 Icon(Icons.Default.Videocam, "Записать видеосообщение", tint = Accent)
             }
-            IconButton(onClick = { showPollDialog = true }, enabled = !recording) { Text("📊", fontSize = 19.sp) }\n            IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }
+            IconButton(onClick = { showPollDialog = true }, enabled = !recording) { Text("📊", fontSize = 19.sp) }
+            IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }\n            IconButton(onClick = onToggleSilentSend, enabled = !recording) { Text(if (silentSendEnabled) "🔕" else "🔔", fontSize = 18.sp) }
             IconButton(onClick = { attachmentPicker.launch("*/*") }, enabled = !recording) { Icon(Icons.Default.AttachFile, "Прикрепить файл", tint = Cyan) }
             OutlinedTextField(value = draft, onValueChange = onDraft, modifier = Modifier.weight(1f), placeholder = { Text("Сообщение…", color = Muted) }, singleLine = true, shape = RoundedCornerShape(22.dp), enabled = !recording)
             IconButton(
