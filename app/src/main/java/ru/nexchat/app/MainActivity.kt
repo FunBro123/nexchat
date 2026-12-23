@@ -1296,7 +1296,7 @@ private fun NexChatApp() {
                                     scope.launch {
                                         try {
                                             val result = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id, silentSendEnabled, topicId)
+                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id, silentSendEnabled, topicId, mentionedUserIds.isEmpty())
                                             }
                                             if (!result.success) {
                                                 // Не очищаем поле: пользователь сможет исправить или повторить отправку.
@@ -1313,7 +1313,13 @@ private fun NexChatApp() {
                                                 result.value?.let { sentMessage ->
                                                     if (mentionedUserIds.isNotEmpty()) {
                                                         val mentionResult = withContext(Dispatchers.IO) { SupabaseChat.insertMessageMentions(active.accessToken, sentMessage.id, chat.id, mentionedUserIds) }
-                                                        if (!mentionResult.success) notice = mentionResult.message
+                                                        if (mentionResult.success) {
+                                                            withContext(Dispatchers.IO) { SupabaseChat.notifyMessageMentions(active.accessToken, sentMessage.id) }
+                                                        } else {
+                                                            notice = mentionResult.message
+                                                            // If mention indexing failed, fall back to ordinary chat notification.
+                                                            withContext(Dispatchers.IO) { SupabaseChat.notifyMessageMentions(active.accessToken, sentMessage.id) }
+                                                        }
                                                     }
                                                     messages = (messages + sentMessage)
                                                         .distinctBy { it.id }
