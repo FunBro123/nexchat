@@ -120,3 +120,13 @@ Consequences:
 - A candidate group implementation such as `mls-rs` advertises MLS support, but browser/WASM packaging, maintenance, security review, storage semantics and Android interoperability still need independent validation before adoption.
 
 The protocol choice remains OPEN until a single cross-platform interoperability plan passes a prototype spike and published test vectors. This avoids shipping two clients that both claim E2EE but cannot decrypt each other's messages.
+
+## Additional cross-platform candidates to evaluate
+
+A browser-capable pure-TypeScript implementation now exists as an independent Signal-Protocol profile (OpenE2EE). Its project documentation advertises browser and Expo support, device-local storage, PQXDH/ratcheting, multi-device sessions, group messaging and attachment encryption. It explicitly states that it is not affiliated with Signal Messenger and is not wire-compatible with Signal/libsignal. These are project claims, not an independent security audit; verify source, release provenance, threat model, test vectors, dependency tree and maintenance before adoption.
+
+This is not yet a direct fit for the current Kotlin/Compose Android client: the documented native adapter targets Expo/React Native, while the browser adapter targets Web. Embedding a TypeScript runtime into the existing Android app would add a new runtime and storage boundary that needs a separate engineering/security review. Do not add the dependency just to obtain a quick green check.
+
+For a shared Rust core, `mls-rs` advertises RFC 9420 support and WASM builds, but it is a group-messaging protocol implementation, not a complete 1:1 Signal session implementation. It may be evaluated for groups only after checking its Android binding, browser persistence, supported cipher suites, interoperability and security review.
+
+Current decision: no cryptographic dependency is approved yet. Run a small isolated interoperability spike (not connected to production chats) before selecting either route.
