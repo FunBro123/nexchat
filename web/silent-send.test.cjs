@@ -1,0 +1,42 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = p => fs.readFileSync(path.join(root, p), 'utf8');
+const web = read('web/index.html');
+const docs = read('docs/index.html');
+const androidChat = read('app/src/main/java/ru/nexchat/app/SupabaseChat.kt');
+const androidUi = read('app/src/main/java/ru/nexchat/app/MainActivity.kt');
+const androidService = read('app/src/main/java/ru/nexchat/app/NexBackgroundService.kt');
+const push = read('layero/nexchat-api/push-service.cjs');
+const migration = read('supabase/migrations/0057_silent_messages.sql');
+
+test('Web and GitHub Pages clients expose a quiet-send toggle and persist its flag', () => {
+  assert.equal(web, docs, 'Web and Pages clients must remain byte-for-byte synchronized');
+  assert.match(web, /id="silent-send"/);
+  assert.match(web, /silentSendEnabled=!silentSendEnabled/);
+  assert.match(web, /silent:silentSendEnabled/);
+  assert.match(web, /Тихая отправка/);
+});
+
+test('Android exposes quiet-send control and sends the flag through the authenticated message request', () => {
+  assert.match(androidUi, /silentSendEnabled = silentSendEnabled/);
+  assert.match(androidUi, /onToggleSilentSend/);
+  assert.match(androidUi, /SupabaseChat\.sendMessage\([^\n]*silentSendEnabled\)/);
+  assert.match(androidChat, /silent: Boolean = false/);
+  assert.match(androidChat, /\.put\("silent", silent\)/);
+});
+
+test('Push API and Android polling suppress notifications for silent messages', () => {
+  assert.match(push, /select=id,chat_id,sender_id,silent/);
+  assert.match(push, /message\.silent === true/);
+  assert.match(androidChat, /silent&chat_id=/);
+  assert.match(androidService, /if \(message\.silent\) return@forEach/);
+});
+
+test('silent is additive, defaults off, and does not change message visibility', () => {
+  assert.match(migration, /ADD COLUMN IF NOT EXISTS silent boolean NOT NULL DEFAULT false/i);
+  assert.match(migration, /suppress push and local notifications/i);
+});
