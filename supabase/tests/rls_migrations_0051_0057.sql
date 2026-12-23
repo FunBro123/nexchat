@@ -53,6 +53,7 @@ GRANT USAGE ON SCHEMA public TO authenticated;
 \ir ../migrations/0055_chat_notification_preferences.sql
 \ir ../migrations/0056_push_subscriptions.sql
 \ir ../migrations/0057_silent_messages.sql
+\ir ../migrations/0059_telegram_topics_mentions_hashtags.sql
 
 DO $push$ BEGIN
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.push_subscriptions'::regclass) THEN
@@ -153,6 +154,36 @@ DO $$ BEGIN
     RAISE EXCEPTION 'B changed A notification preference';
   END IF;
 END $$;
+
+-- Topics, mentions and hashtag index are scoped to chat membership.
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+INSERT INTO public.group_topics(id,chat_id,name,created_by)
+VALUES ('90000000-0000-0000-0000-000000000009','10000000-0000-0000-0000-000000000001','Обсуждения','00000000-0000-0000-0000-00000000000a');
+INSERT INTO public.messages(id,chat_id,sender_id,body,message_type,topic_id)
+VALUES ('90000000-0000-0000-0000-000000000010','10000000-0000-0000-0000-000000000001',
+ '00000000-0000-0000-0000-00000000000a','План #NEXCHAT #релиз','text',
+ '90000000-0000-0000-0000-000000000009');
+INSERT INTO public.message_mentions(message_id,chat_id,mentioned_user_id,created_by)
+VALUES ('90000000-0000-0000-0000-000000000010','10000000-0000-0000-0000-000000000001',
+ '00000000-0000-0000-0000-00000000000b','00000000-0000-0000-0000-00000000000a');
+DO $topics$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.message_hashtags WHERE message_id='90000000-0000-0000-0000-000000000010' AND tag='nexchat')
+     OR NOT EXISTS (SELECT 1 FROM public.message_hashtags WHERE message_id='90000000-0000-0000-0000-000000000010' AND tag='релиз') THEN
+    RAISE EXCEPTION 'hashtag trigger did not index message tags';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='90000000-0000-0000-0000-000000000010' AND topic_id='90000000-0000-0000-0000-000000000009') THEN
+    RAISE EXCEPTION 'message topic was not persisted';
+  END IF;
+END $topics$;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000b',false);
+DO $mention_member$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.message_mentions WHERE message_id='90000000-0000-0000-0000-000000000010' AND mentioned_user_id=auth.uid()) THEN
+    RAISE EXCEPTION 'mentioned chat member cannot read mention record';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.group_topics WHERE id='90000000-0000-0000-0000-000000000009') THEN
+    RAISE EXCEPTION 'group member cannot read group topics';
+  END IF;
+END $mention_member$;
 
 -- User C is not a member of chat 1: every new chat-scoped surface must be invisible.
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000c',false);
