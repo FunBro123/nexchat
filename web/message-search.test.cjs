@@ -23,7 +23,8 @@ test("Android exposes authenticated per-chat message and attachment search", () 
   assert.match(androidApi, /fun searchMessages\(accessToken: String, chatId: String, query: String\)/);
   assert.match(androidApi, /chat_id=eq\.\$id/);
   assert.match(androidApi, /attachment_name=\$fileFilter/);
-  assert.match(androidUi, /SupabaseChat\.searchMessages\(accessToken, chat\.id, messageSearchQuery\)/);
+  assert.match(androidUi, /SupabaseChat\.searchMessages\(accessToken, chat\.id, query\)/);
+  assert.match(androidUi, /SupabaseChat\.searchHashtag\(accessToken, chat\.id, query\)/);
   assert.match(androidUi, /items\(displayedMessages, key = \{ it\.id \}\)/);
   assert.match(androidUi, /Поиск по сообщениям/);
 });
