@@ -80,14 +80,26 @@ BEGIN
     FROM public.scheduled_messages AS sm
     WHERE sm.status = 'pending'
       AND sm.scheduled_for <= now()
-      AND EXISTS (
-        SELECT 1 FROM public.chat_members AS cm
-        WHERE cm.chat_id = sm.chat_id AND cm.user_id = sm.sender_id
-      )
     ORDER BY sm.scheduled_for, sm.id
     FOR UPDATE SKIP LOCKED
     LIMIT LEAST(GREATEST(COALESCE(p_limit, 50), 1), 100)
   LOOP
+    IF NOT EXISTS (
+      SELECT 1 FROM public.chat_members AS cm
+      WHERE cm.chat_id = item.chat_id AND cm.user_id = item.sender_id
+    ) THEN
+      UPDATE public.scheduled_messages SET status = 'failed' WHERE id = item.id;
+      CONTINUE;
+    END IF;
+
+    IF item.reply_to_message_id IS NOT NULL AND NOT EXISTS (
+      SELECT 1 FROM public.messages AS reply
+      WHERE reply.id = item.reply_to_message_id AND reply.chat_id = item.chat_id
+    ) THEN
+      UPDATE public.scheduled_messages SET status = 'failed' WHERE id = item.id;
+      CONTINUE;
+    END IF;
+
     INSERT INTO public.messages (chat_id, sender_id, body, message_type, reply_to_message_id, silent)
     VALUES (item.chat_id, item.sender_id, item.body, 'text', item.reply_to_message_id, false)
     RETURNING id INTO created_message_id;
