@@ -4,7 +4,11 @@
 -- schema; it contains no production data and is never pointed at the live project.
 CREATE ROLE anon NOLOGIN;
 CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE SCHEMA auth;
+CREATE OR REPLACE FUNCTION auth.role()
+RETURNS text LANGUAGE sql STABLE
+AS $ SELECT coalesce(current_setting('request.jwt.claim.role', true), 'authenticated') $;
 CREATE TABLE auth.users (id uuid PRIMARY KEY);
 CREATE OR REPLACE FUNCTION auth.uid()
 RETURNS uuid LANGUAGE sql STABLE
@@ -24,7 +28,7 @@ CREATE TABLE public.chat_members (
   PRIMARY KEY (chat_id,user_id)
 );
 CREATE TABLE public.messages (
-  id uuid PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   chat_id uuid NOT NULL REFERENCES public.chats(id) ON DELETE CASCADE,
   sender_id uuid NOT NULL REFERENCES auth.users(id),
   body text NOT NULL CHECK (char_length(body) BETWEEN 1 AND 10000),
@@ -53,6 +57,7 @@ GRANT USAGE ON SCHEMA public TO authenticated;
 \ir ../migrations/0055_chat_notification_preferences.sql
 \ir ../migrations/0056_push_subscriptions.sql
 \ir ../migrations/0057_silent_messages.sql
+\ir ../migrations/0058_scheduled_messages.sql
 
 DO $push$ BEGIN
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.push_subscriptions'::regclass) THEN
@@ -166,6 +171,42 @@ DO $$ BEGIN
 END $$;
 
 RESET ROLE;
+
+-- Scheduled-message RLS: authenticated users can schedule only as themselves in chats they belong to.
+SET ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
+INSERT INTO public.scheduled_messages(id,chat_id,sender_id,body,scheduled_for,reply_to_message_id)
+VALUES
+ ('f0000000-0000-0000-0000-000000000001','10000000-0000-0000-0000-000000000001',
+  '00000000-0000-0000-0000-00000000000a','scheduled hello',now()+interval '1 second',
+  'a0000000-0000-0000-0000-000000000001');
+DO $ BEGIN
+  BEGIN
+    INSERT INTO public.scheduled_messages(chat_id,sender_id,body,scheduled_for)
+    VALUES ('10000000-0000-0000-0000-000000000001','00000000-0000-0000-0000-00000000000b',
+      'spoofed sender',now()+interval '1 hour');
+    RAISE EXCEPTION 'scheduled message sender spoofing was accepted';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $;
+RESET ROLE;
+
+-- Only the service role may dispatch. The RPC atomically creates the message and marks its queue row sent.
+SET ROLE service_role;
+SELECT set_config('request.jwt.claim.role','service_role',false);
+SELECT pg_sleep(1.1);
+DO $ DECLARE dispatched integer; BEGIN
+  SELECT count(*) INTO dispatched FROM public.dispatch_due_scheduled_messages(50);
+  IF dispatched <> 1 THEN RAISE EXCEPTION 'expected one scheduled message to dispatch, got %', dispatched; END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.scheduled_messages WHERE id='f0000000-0000-0000-0000-000000000001' AND status='sent' AND message_id IS NOT NULL) THEN
+    RAISE EXCEPTION 'scheduled queue row was not marked sent';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.messages WHERE body='scheduled hello' AND reply_to_message_id='a0000000-0000-0000-0000-000000000001') THEN
+    RAISE EXCEPTION 'scheduled message was not created with its reply reference';
+  END IF;
+END $;
+RESET ROLE;
+
 DO $silent$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='b0000000-0000-0000-0000-000000000002' AND silent=true) THEN
     RAISE EXCEPTION 'silent message flag was not persisted';
@@ -174,4 +215,4 @@ DO $silent$ BEGIN
     RAISE EXCEPTION 'existing message did not default to normal delivery';
   END IF;
 END $silent$;
-SELECT 'PASS: migrations 0051-0057 applied and RLS/ownership regression checks passed' AS result;
+SELECT 'PASS: migrations 0051-0058 applied and RLS/ownership/scheduled-dispatch regression checks passed' AS result;
