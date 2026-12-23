@@ -1073,7 +1073,7 @@ object SupabaseChat {
             val messageId = after.id
             val expression = "or=(created_at.gt.$timestamp,and(created_at.eq.$timestamp,id.gt.$messageId))"
             val filter = URLEncoder.encode(expression.substringAfter("="), "UTF-8")
-            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id,silent&chat_id=eq.$id&or=$filter&order=created_at.asc,id.asc&limit=100"
+            val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id,silent,topic_id&chat_id=eq.$id&or=$filter&order=created_at.asc,id.asc&limit=100"
             val (code, raw) = request("GET", path, accessToken)
             if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
             val array = JSONArray(raw)
@@ -1085,7 +1085,8 @@ object SupabaseChat {
                     item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                     item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
                     item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
-                    item.optLong("attachment_size").takeIf { it > 0 }
+                    item.optLong("attachment_size").takeIf { it > 0 },
+                    topicId = item.optString("topic_id").takeIf { it.isNotBlank() && it != "null" }
                 )
             }
             ChatApiResult(true, rows)
