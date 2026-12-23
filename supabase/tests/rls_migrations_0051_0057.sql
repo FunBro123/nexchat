@@ -286,14 +286,18 @@ DO $$ BEGIN
   BEGIN
     PERFORM public.create_community('x','','public');
     RAISE EXCEPTION 'short community name was accepted';
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM='short community name was accepted' THEN RAISE; END IF;
+  EXCEPTION
+    WHEN SQLSTATE '22023' THEN NULL;
+    WHEN raise_exception THEN
+      IF SQLERRM='short community name was accepted' THEN RAISE; END IF;
   END;
   BEGIN
     PERFORM public.create_community(repeat('x',61),'','public');
     RAISE EXCEPTION 'long community name was accepted';
-  EXCEPTION WHEN raise_exception THEN
-    IF SQLERRM='long community name was accepted' THEN RAISE; END IF;
+  EXCEPTION
+    WHEN SQLSTATE '22023' THEN NULL;
+    WHEN raise_exception THEN
+      IF SQLERRM='long community name was accepted' THEN RAISE; END IF;
   END;
 END $$;
 RESET ROLE;
