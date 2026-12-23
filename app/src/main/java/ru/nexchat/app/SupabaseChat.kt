@@ -1305,9 +1305,9 @@ object SupabaseChat {
     }
 
 
-    fun notifyMessageMentions(accessToken: String, messageId: String): ChatApiResult<Boolean> {
+    fun notifyMessageMentions(accessToken: String, messageId: String, mentionOnly: Boolean = true): ChatApiResult<Boolean> {
         return try {
-            val payload = JSONObject().put("messageId", messageId).put("mentionOnly", true).toString()
+            val payload = JSONObject().put("messageId", messageId).put("mentionOnly", mentionOnly).toString()
             val (code, raw) = request("POST", "/push/notify", accessToken, payload)
             if (code in 200..299) ChatApiResult(true, true)
             else ChatApiResult(false, message = errorMessage(code, raw))
