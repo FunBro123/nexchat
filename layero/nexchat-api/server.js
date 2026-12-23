@@ -197,6 +197,38 @@ const server = http.createServer(async (req, res) => {
     return issueTurnCredentials(req, res);
   }
 
+  if (url.pathname === "/internal/scheduled-messages/run") {
+    if (req.method !== "POST") return sendJson(res, 405, { error: "Method not allowed" });
+    const configuredSecret = process.env.NEXCHAT_SCHEDULER_SECRET || "";
+    const serviceKey = process.env.NEXCHAT_PUSH_SERVICE_ROLE_KEY || "";
+    const suppliedSecret = (req.headers.authorization || "").replace(/^Bearer\\s+/i, "");
+    if (!configuredSecret || !serviceKey || suppliedSecret.length !== configuredSecret.length ||
+        !crypto.timingSafeEqual(Buffer.from(suppliedSecret), Buffer.from(configuredSecret))) {
+      return sendJson(res, 401, { error: "Unauthorized" });
+    }
+    try {
+      const response = await fetch(SUPABASE_ORIGIN + "/rest/v1/rpc/dispatch_due_scheduled_messages", {
+        method: "POST",
+        headers: {
+          apikey: serviceKey,
+          authorization: "Bearer " + serviceKey,
+          "content-type": "application/json"
+        },
+        body: JSON.stringify({ p_limit: 50 })
+      });
+      if (!response.ok) {
+        const detail = await response.text().catch(() => "");
+        console.error("Scheduled message dispatch failed:", response.status, detail.slice(0, 300));
+        return sendJson(res, 502, { error: "Scheduled message dispatch failed" });
+      }
+      const dispatched = await response.json();
+      return sendJson(res, 200, { ok: true, dispatched: Array.isArray(dispatched) ? dispatched.length : 0 });
+    } catch (error) {
+      console.error("Scheduled message dispatch error:", error?.message || error);
+      return sendJson(res, 502, { error: "Scheduled message dispatch unavailable" });
+    }
+  }
+
   if (await pushService.handle(req, res, url.pathname)) return;
 
   if (url.pathname === "/config") {
