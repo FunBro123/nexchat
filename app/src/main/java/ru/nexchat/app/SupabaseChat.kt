@@ -1262,7 +1262,7 @@ object SupabaseChat {
         }
     }
 
-    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String, replyToMessageId: String? = null, silent: Boolean = false, topicId: String? = null): ChatApiResult<NexMessage> {
+    fun sendMessage(accessToken: String, chatId: String, senderId: String, message: String, replyToMessageId: String? = null, silent: Boolean = false, topicId: String? = null, notifyPush: Boolean = true): ChatApiResult<NexMessage> {
         return try {
         val cleanMessage = message.trim()
         if (cleanMessage.isEmpty()) {
@@ -1294,7 +1294,7 @@ object SupabaseChat {
             topicId = item.optString("topic_id").takeIf { it.isNotBlank() && it != "null" }
         )
         // Push delivery is best-effort: a missing provider must never block sending a chat message.
-        runCatching {
+        if (notifyPush) runCatching {
             request("POST", "/push/notify", accessToken,
                 JSONObject().put("messageId", sent.id).toString())
         }
@@ -1304,6 +1304,17 @@ object SupabaseChat {
         }
     }
 
+
+    fun notifyMessageMentions(accessToken: String, messageId: String): ChatApiResult<Boolean> {
+        return try {
+            val payload = JSONObject().put("messageId", messageId).put("mentionOnly", true).toString()
+            val (code, raw) = request("POST", "/push/notify", accessToken, payload)
+            if (code in 200..299) ChatApiResult(true, true)
+            else ChatApiResult(false, message = errorMessage(code, raw))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось отправить уведомления об упоминании.")
+        }
+    }
 
     fun createPoll(accessToken: String, chatId: String, senderId: String, question: String, options: List<String>): ChatApiResult<NexMessage> {
         return try {
