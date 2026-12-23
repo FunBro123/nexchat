@@ -156,14 +156,16 @@ jobs:
             +refs/heads/feature/nexchat-polls:refs/remotes/origin/feature/nexchat-polls \
             +refs/heads/feature/nexchat-message-selection:refs/remotes/origin/feature/nexchat-message-selection \
             +refs/heads/feature/chat-notification-controls:refs/remotes/origin/feature/chat-notification-controls \
-            +refs/heads/feature/silent-message-delivery:refs/remotes/origin/feature/silent-message-delivery \\\n            +refs/heads/feature/telegram-mega-pack-01:refs/remotes/origin/feature/telegram-mega-pack-01
+            +refs/heads/feature/silent-message-delivery:refs/remotes/origin/feature/silent-message-delivery \
+            +refs/heads/feature/telegram-mega-pack-01:refs/remotes/origin/feature/telegram-mega-pack-01
           mkdir -p supabase/migrations
           git show origin/feature/telegram-parity-message-actions:supabase/migrations/0051_message_actions_and_drafts.sql > supabase/migrations/0051_message_actions_and_drafts.sql
           git show origin/feature/nexchat-chat-organization:supabase/migrations/0052_chat_organization.sql > supabase/migrations/0052_chat_organization.sql
           git show origin/feature/nexchat-polls:supabase/migrations/0053_polls.sql > supabase/migrations/0053_polls.sql
           git show origin/feature/nexchat-message-selection:supabase/migrations/0054_message_hidden_for_users.sql > supabase/migrations/0054_message_hidden_for_users.sql
           git show origin/feature/chat-notification-controls:supabase/migrations/0055_chat_notification_preferences.sql > supabase/migrations/0055_chat_notification_preferences.sql
-          git show origin/feature/silent-message-delivery:supabase/migrations/0057_silent_messages.sql > supabase/migrations/0057_silent_messages.sql\n          git show origin/feature/telegram-mega-pack-01:supabase/migrations/0059_telegram_topics_mentions_hashtags.sql > supabase/migrations/0059_telegram_topics_mentions_hashtags.sql
+          git show origin/feature/silent-message-delivery:supabase/migrations/0057_silent_messages.sql > supabase/migrations/0057_silent_messages.sql
+          git show origin/feature/telegram-mega-pack-01:supabase/migrations/0059_telegram_topics_mentions_hashtags.sql > supabase/migrations/0059_telegram_topics_mentions_hashtags.sql
       - name: Install PostgreSQL client
         run: |
           sudo apt-get update
