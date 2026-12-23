@@ -197,7 +197,7 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
 
       if (pathname === "/push/fcm/register") {
         const token = typeof body.token === "string" ? body.token.trim() : "";
-        if (!firebaseConfigured || token.length < 100 || token.length > 4096 || /[\\r\\n\\0]/.test(token)) {
+        if (!storageConfigured || token.length < 100 || token.length > 4096 || /[\\r\\n\\0]/.test(token)) {
           json(res, firebaseConfigured ? 400 : 503, { error: firebaseConfigured ? "Invalid FCM registration token" : "Firebase delivery is not configured" });
           return true;
         }
