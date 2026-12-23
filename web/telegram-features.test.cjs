@@ -45,6 +45,7 @@ test('mentions are resolved only against members of the active chat', () => {
   assert.match(web, /from\('message_mentions'\)\.insert/);
   assert.match(migration, /message_mentions_select_chat_members/i);
   assert.match(migration, /message_mentions_insert_sender/i);
+  assert.match(migration, /m\\.chat_id = message_mentions\\.chat_id/i);
 });
 
 test('hashtags are indexed server-side and searchable only within the active chat', () => {
