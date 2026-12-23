@@ -61,6 +61,16 @@ data class NexMessageReceipt(
     val readAt: String,
     val displayName: String
 )
+data class NexScheduledMessage(
+    val id: String,
+    val chatId: String,
+    val senderId: String,
+    val body: String,
+    val scheduledFor: String,
+    val status: String,
+    val replyToMessageId: String? = null,
+    val messageId: String? = null
+)
 data class ChatApiResult<T>(val success: Boolean, val value: T? = null, val message: String = "")
 data class NexStory(val id: String, val ownerId: String, val mediaPath: String, val mediaMime: String, val caption: String, val audience: String, val createdAt: String, val expiresAt: String)
 
@@ -1200,6 +1210,83 @@ object SupabaseChat {
             })
         } catch (_: Exception) {
             ChatApiResult(false, message = "Не удалось загрузить отметки прочтения.")
+        }
+    }
+
+    fun listScheduledMessages(accessToken: String, chatId: String): ChatApiResult<List<NexScheduledMessage>> {
+        return try {
+            if (chatId.isBlank()) return ChatApiResult(false, message = "Не удалось определить чат.")
+            val path = "/rest/v1/scheduled_messages?select=id,chat_id,sender_id,body,scheduled_for,status,reply_to_message_id,message_id&chat_id=eq.$chatId&status=eq.pending&order=scheduled_for.asc"
+            val (code, raw) = request("GET", path, accessToken)
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val rows = JSONArray(raw)
+            val items = (0 until rows.length()).mapNotNull { index ->
+                val row = rows.optJSONObject(index) ?: return@mapNotNull null
+                NexScheduledMessage(
+                    id = row.optString("id"),
+                    chatId = row.optString("chat_id"),
+                    senderId = row.optString("sender_id"),
+                    body = row.optString("body"),
+                    scheduledFor = row.optString("scheduled_for"),
+                    status = row.optString("status"),
+                    replyToMessageId = row.optString("reply_to_message_id").takeIf { it.isNotBlank() && it != "null" },
+                    messageId = row.optString("message_id").takeIf { it.isNotBlank() && it != "null" }
+                )
+            }
+            ChatApiResult(true, items)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось загрузить отложенные сообщения.")
+        }
+    }
+
+    fun scheduleMessage(
+        accessToken: String,
+        chatId: String,
+        senderId: String,
+        message: String,
+        scheduledFor: String,
+        replyToMessageId: String? = null
+    ): ChatApiResult<NexScheduledMessage> {
+        return try {
+            val cleanMessage = message.trim()
+            if (chatId.isBlank() || senderId.isBlank() || cleanMessage.isEmpty() || cleanMessage.length > 10000 || scheduledFor.isBlank()) {
+                return ChatApiResult(false, message = "Проверь текст сообщения и время отправки.")
+            }
+            val payload = JSONObject()
+                .put("chat_id", chatId)
+                .put("sender_id", senderId)
+                .put("body", cleanMessage)
+                .put("scheduled_for", scheduledFor)
+            if (!replyToMessageId.isNullOrBlank()) payload.put("reply_to_message_id", replyToMessageId)
+            val (code, raw) = request("POST", "/rest/v1/scheduled_messages", accessToken, payload.toString(), "return=representation")
+            if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
+            val row = JSONArray(raw).optJSONObject(0)
+                ?: return ChatApiResult(false, message = "Сервер не вернул запланированное сообщение.")
+            ChatApiResult(true, NexScheduledMessage(
+                id = row.optString("id"),
+                chatId = row.optString("chat_id"),
+                senderId = row.optString("sender_id"),
+                body = row.optString("body"),
+                scheduledFor = row.optString("scheduled_for"),
+                status = row.optString("status"),
+                replyToMessageId = row.optString("reply_to_message_id").takeIf { it.isNotBlank() && it != "null" },
+                messageId = row.optString("message_id").takeIf { it.isNotBlank() && it != "null" }
+            ))
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось запланировать сообщение.")
+        }
+    }
+
+    fun cancelScheduledMessage(accessToken: String, scheduledMessageId: String): ChatApiResult<Boolean> {
+        return try {
+            if (scheduledMessageId.isBlank()) return ChatApiResult(false, message = "Не удалось определить сообщение.")
+            val path = "/rest/v1/scheduled_messages?id=eq.$scheduledMessageId&status=eq.pending"
+            val payload = JSONObject().put("status", "cancelled").toString()
+            val (code, _) = request("PATCH", path, accessToken, payload, "return=minimal")
+            if (code !in 200..299) return ChatApiResult(false, message = "Не удалось отменить отправку.")
+            ChatApiResult(true, true)
+        } catch (_: Exception) {
+            ChatApiResult(false, message = "Не удалось отменить отправку.")
         }
     }
 
