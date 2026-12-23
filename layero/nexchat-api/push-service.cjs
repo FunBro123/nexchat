@@ -233,9 +233,25 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
         json(res, 200, { ok: true, delivered: 0, suppressed: "silent" });
         return true;
       }
-      const members = await db("/rest/v1/chat_members?select=user_id&chat_id=eq." + encodeURIComponent(message.chat_id) +
-        "&user_id=neq." + encodeURIComponent(user.id));
-      const recipientIds = [...new Set((members || []).map(row => row.user_id).filter(Boolean))];
+      let recipientIds;
+      if (body.mentionOnly === true) {
+        // Recipient IDs are derived only from server-stored mentions, never trusted from the client.
+        const mentions = await db("/rest/v1/message_mentions?select=mentioned_user_id&message_id=eq." + encodeURIComponent(message.id) +
+          "&chat_id=eq." + encodeURIComponent(message.chat_id));
+        recipientIds = [...new Set((mentions || []).map(row => row.mentioned_user_id).filter(id => id && id !== user.id))];
+        if (!recipientIds.length) {
+          json(res, 200, { ok: true, delivered: 0, suppressed: "no_mentions" });
+          return true;
+        }
+        const members = await db("/rest/v1/chat_members?select=user_id&chat_id=eq." + encodeURIComponent(message.chat_id) +
+          "&user_id=in." + encodeURIComponent("(" + recipientIds.map(id => encodeURIComponent(id)).join(",") + ")"));
+        const memberIds = new Set((members || []).map(row => row.user_id));
+        recipientIds = recipientIds.filter(id => memberIds.has(id));
+      } else {
+        const members = await db("/rest/v1/chat_members?select=user_id&chat_id=eq." + encodeURIComponent(message.chat_id) +
+          "&user_id=neq." + encodeURIComponent(user.id));
+        recipientIds = [...new Set((members || []).map(row => row.user_id).filter(Boolean))];
+      }
       if (!recipientIds.length) {
         json(res, 200, { ok: true, delivered: 0 });
         return true;
