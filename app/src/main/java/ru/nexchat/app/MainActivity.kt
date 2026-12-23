@@ -247,6 +247,12 @@ private fun NexChatApp() {
     var adminBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    fun mentionedMemberIds(body: String, members: List<NexGroupMember>): List<String> {
+        val names = Regex("(?<![A-Za-z0-9_])@([A-Za-z0-9_]{3,32})")
+            .findAll(body).map { it.groupValues[1].lowercase() }.toSet()
+        return members.filter { it.username.lowercase() in names }.map { it.userId }.distinct()
+    }
+
     SideEffect { SupabaseChat.initialize(context) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -1289,14 +1295,14 @@ private fun NexChatApp() {
                                     if (result.success) groupMembers = result.value.orEmpty() else groupManageNotice = result.message
                                 }
                             }) else null,
-                            onSend = {
+                            onSend = { topicId, mentionedUserIds ->
                                 val text = draft.trim()
                                 if (text.isNotEmpty() && !sendingMessage) {
                                     sendingMessage = true
                                     scope.launch {
                                         try {
                                             val result = withContext(Dispatchers.IO) {
-                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id, silentSendEnabled)
+                                                SupabaseChat.sendMessage(active.accessToken, chat.id, userId, text, replyingToMessage?.id, silentSendEnabled, topicId)
                                             }
                                             if (!result.success) {
                                                 // Не очищаем поле: пользователь сможет исправить или повторить отправку.
@@ -1311,6 +1317,10 @@ private fun NexChatApp() {
                                                 notice = ""
                                                 // Сразу показываем подтверждённое сервером сообщение — не ждём следующего опроса.
                                                 result.value?.let { sentMessage ->
+                                                    if (mentionedUserIds.isNotEmpty()) {
+                                                        val mentionResult = withContext(Dispatchers.IO) { SupabaseChat.insertMessageMentions(active.accessToken, sentMessage.id, chat.id, mentionedUserIds) }
+                                                        if (!mentionResult.success) notice = mentionResult.message
+                                                    }
                                                     messages = (messages + sentMessage)
                                                         .distinctBy { it.id }
                                                         .sortedWith(compareBy<NexMessage> { it.createdAt }.thenBy { it.id })
@@ -1786,7 +1796,24 @@ private fun StoriesScreen(
                         }
                         Text(if (story.ownerId == currentUserId) "Моя" else "Открыть", color = Cyan, fontSize = 12.sp)
                     }
-                    HorizontalDivider(color = Color(0xFF1B2638))
+                    if (chat.isGroup) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    OutlinedButton(onClick = { topicMenuExpanded = true }) {
+                        Text(groupTopics.firstOrNull { it.id == activeTopicId }?.let { "${it.icon} ${it.name}" } ?: "💬 Все сообщения")
+                    }
+                    DropdownMenu(expanded = topicMenuExpanded, onDismissRequest = { topicMenuExpanded = false }) {
+                        DropdownMenuItem(text = { Text("💬 Все сообщения") }, onClick = { activeTopicId = null; topicMenuExpanded = false })
+                        groupTopics.forEach { topic ->
+                            DropdownMenuItem(text = { Text("${topic.icon} ${topic.name}") }, onClick = { activeTopicId = topic.id; topicMenuExpanded = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = { topicNameDraft = ""; showCreateTopicDialog = true }) { Text("+ Тема", color = Cyan) }
+            }
+        }
+        HorizontalDivider(color = Color(0xFF1B2638))
                 }
             }
         }
@@ -2469,7 +2496,7 @@ private fun VideoMessageRecorder(
 private fun ChatScreen(
     chat: NexChat, messages: List<NexMessage>, callHistory: List<NexCallHistory>,
     currentUserId: String, accessToken: String, callNotice: String,
-    draft: String, onDraft: (String) -> Unit, silentSendEnabled: Boolean, onToggleSilentSend: () -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, availableChats: List<NexChat>, sendingMessage: Boolean, onSend: () -> Unit, onBack: () -> Unit,
+    draft: String, onDraft: (String) -> Unit, silentSendEnabled: Boolean, onToggleSilentSend: () -> Unit, replyingToMessage: NexMessage?, onReplyMessage: (NexMessage?) -> Unit, availableChats: List<NexChat>, sendingMessage: Boolean, onSend: (String?, List<String>) -> Unit, onBack: () -> Unit,
     onAttach: (Uri) -> Unit, onOpenAttachment: (NexMessage) -> Unit, onDeleteMessage: (NexMessage) -> Unit, onVoiceReady: (File, (String) -> Unit) -> Unit,
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
@@ -2483,8 +2510,13 @@ private fun ChatScreen(
     var pollVotes by remember(chat.id) { mutableStateOf(emptyList<NexPollVote>()) }
     var selectedMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
     var locallyHiddenMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
-    val displayedMessages = (if (messageSearchActive) messageSearchResults else messages).filterNot { it.id in locallyHiddenMessageIds }
+    val displayedMessages = (if (messageSearchActive) messageSearchResults else messages).filterNot { it.id in locallyHiddenMessageIds }.filter { activeTopicId == null || it.topicId == activeTopicId }
     var groupRoster by remember(chat.id) { mutableStateOf(emptyList<NexGroupMember>()) }
+    var groupTopics by remember(chat.id) { mutableStateOf(emptyList<NexGroupTopic>()) }
+    var activeTopicId by remember(chat.id) { mutableStateOf<String?>(null) }
+    var topicMenuExpanded by remember(chat.id) { mutableStateOf(false) }
+    var showCreateTopicDialog by remember(chat.id) { mutableStateOf(false) }
+    var topicNameDraft by remember(chat.id) { mutableStateOf("") }
     var typingCount by remember(chat.id) { mutableIntStateOf(0) }
     var reactionCounts by remember(chat.id) { mutableStateOf<Map<String, Map<String, Int>>>(emptyMap()) }
     val messageIdsForReactions = messages.joinToString(",") { it.id }
@@ -2496,6 +2528,15 @@ private fun ChatScreen(
                 delay(20_000L)
             }
         } else groupRoster = emptyList()
+    }
+    LaunchedEffect(chat.id, accessToken, chat.isGroup) {
+        if (chat.isGroup) {
+            val loaded = withContext(Dispatchers.IO) { SupabaseChat.listGroupTopics(accessToken, chat.id) }
+            if (loaded.success) groupTopics = loaded.value.orEmpty()
+        } else {
+            groupTopics = emptyList()
+            activeTopicId = null
+        }
     }
     LaunchedEffect(chat.id, accessToken, currentUserId, draft) {
         if (draft.isNotBlank()) withContext(Dispatchers.IO) { SupabaseChat.publishTyping(accessToken, chat.id, currentUserId) }
@@ -3165,13 +3206,33 @@ private fun ChatScreen(
                 Icon(Icons.Default.Mic, "Записать голосовое", tint = Cyan)
             }
             IconButton(
-                onClick = { if (recording) finishVoiceAndSend() else onSend() },
+                onClick = { if (recording) finishVoiceAndSend() else onSend(activeTopicId, mentionedMemberIds(draft, groupRoster)) },
                 enabled = !sendingMessage && (recording || draft.isNotBlank())
             ) {
                 Icon(Icons.Default.Send, if (recording) "Завершить запись и отправить голосовое" else if (sendingMessage) "Отправка" else "Отправить",
                     tint = if (sendingMessage) Muted else Cyan)
             }
         }
+    }
+    if (showCreateTopicDialog) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { showCreateTopicDialog = false },
+            title = { Text("Новая тема группы") },
+            text = { OutlinedTextField(value = topicNameDraft, onValueChange = { topicNameDraft = it.take(64) }, label = { Text("Название темы") }, singleLine = true) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = topicNameDraft.trim()
+                    if (name.isNotEmpty()) scope.launch {
+                        val created = withContext(Dispatchers.IO) { SupabaseChat.createGroupTopic(accessToken, chat.id, name) }
+                        if (created.success) {
+                            created.value?.let { topic -> groupTopics = groupTopics + topic; activeTopicId = topic.id }
+                            showCreateTopicDialog = false
+                        } else recordNotice = created.message
+                    }
+                }, enabled = topicNameDraft.trim().isNotEmpty()) { Text("Создать") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateTopicDialog = false }) { Text("Отмена") } }
+        )
     }
     if (showPollDialog) {
         androidx.compose.material3.AlertDialog(
