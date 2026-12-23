@@ -300,6 +300,7 @@ private fun NexChatApp() {
                     withContext(Dispatchers.IO) { SessionStore.save(context, active) }
                     NexBackgroundService.start(context)
                     NexUnifiedPushManager.registerIfAvailable(context)
+                    NexFcmManager.registerIfAvailable(context, active.accessToken)
                     session = active
                     SupabaseChat.setAccessToken(active.accessToken)
                     userId = me.value.id
@@ -770,6 +771,7 @@ private fun NexChatApp() {
                                     withContext(Dispatchers.IO) { SessionStore.save(context, active) }
                                     NexBackgroundService.start(context)
                     NexUnifiedPushManager.registerIfAvailable(context)
+                    NexFcmManager.registerIfAvailable(context, active.accessToken)
                                     session = active
                                     SupabaseChat.setAccessToken(active.accessToken)
                                     userId = me.value.id
@@ -1608,6 +1610,7 @@ private fun NexChatApp() {
                         if (!tokenToRevoke.isNullOrBlank()) {
                             scope.launch(Dispatchers.IO) {
                                 NexUnifiedPushManager.unregister(context, tokenToRevoke)
+                                NexFcmManager.unregister(context, tokenToRevoke)
                                 SupabaseAuth.signOut(tokenToRevoke)
                             }
                         }
