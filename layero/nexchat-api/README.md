@@ -23,7 +23,7 @@ This folder contains a Node.js proxy intended for deployment on Layero's permane
 7. Open `*.layero.app/config`. It should return JSON containing `supabaseKey` (the public key). Do not share this response as a secret; the key is intended for public clients.
 8. Test `/auth/v1/health` before changing the Android app configuration.
 
-No secrets are required by this proxy. Do not add a Supabase service-role key.
+The core Supabase proxy does not require a service-role key. The optional push module does require a dedicated server-only Supabase service-role key; never put it in Android, Web, GitHub source, or chat.
 
 ## Important Free-plan limits
 
@@ -53,6 +53,8 @@ The proxy stores only a short SHA-256 fingerprint of the bearer token in memory,
 ## UnifiedPush and Web Push (optional until configured)
 
 The API can serve both browser Web Push subscriptions and Android UnifiedPush endpoints through the same Web Push sender.
+
+Generate one VAPID pair once with `npx web-push generate-vapid-keys`. Generate the encryption key as 32 cryptographically random bytes and base64-encode it. Keep both values stable across deployments.
 
 Required private Layero environment variables:
 - `NEXCHAT_PUSH_VAPID_PUBLIC_KEY` and `NEXCHAT_PUSH_VAPID_PRIVATE_KEY`: one persistent VAPID key pair.
