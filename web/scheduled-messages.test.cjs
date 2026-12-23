@@ -45,28 +45,28 @@ const scheduledMigration = read('supabase/migrations/0058_scheduled_messages.sql
 const scheduledApi = read('layero/nexchat-api/server.js');
 
 test('scheduled message queue is owner-scoped and service-role dispatched atomically', () => {
-  assert.match(scheduledMigration, /CREATE TABLE IF NOT EXISTS public\\.scheduled_messages/i);
-  assert.match(scheduledMigration, /ENABLE ROW LEVEL SECURITY/i);
-  assert.match(scheduledMigration, /sender_id = \\(SELECT auth\\.uid\\(\\)\\)/i);
-  assert.match(scheduledMigration, /FOR UPDATE SKIP LOCKED/i);
-  assert.match(scheduledMigration, /GRANT EXECUTE ON FUNCTION public\\.dispatch_due_scheduled_messages\\(integer\\) TO service_role/i);
-  assert.match(scheduledMigration, /reply\\.chat_id = item\\.chat_id/i);
+  assert.ok(scheduledMigration.includes('CREATE TABLE IF NOT EXISTS public.scheduled_messages'));
+  assert.ok(scheduledMigration.includes('ENABLE ROW LEVEL SECURITY'));
+  assert.ok(scheduledMigration.includes('sender_id = (SELECT auth.uid())'));
+  assert.ok(scheduledMigration.includes('FOR UPDATE SKIP LOCKED'));
+  assert.ok(scheduledMigration.includes('GRANT EXECUTE ON FUNCTION public.dispatch_due_scheduled_messages(integer) TO service_role'));
+  assert.ok(scheduledMigration.includes('reply.chat_id = item.chat_id'));
 });
 
 test('scheduled send is available on Android and both synchronized web clients', () => {
-  assert.match(androidChat, /fun scheduleMessage\\(/);
-  assert.match(androidChat, /fun listScheduledMessages\\(/);
-  assert.match(androidChat, /fun cancelScheduledMessage\\(/);
+  assert.ok(androidChat.includes('fun scheduleMessage('));
+  assert.ok(androidChat.includes('fun listScheduledMessages('));
+  assert.ok(androidChat.includes('fun cancelScheduledMessage('));
   assert.match(androidUi, /Отложенное сообщение/);
   assert.match(web, /id="scheduled-open"/);
   assert.match(web, /id="schedule-send"/);
-  assert.match(web, /function scheduleDraft\\(/);
-  assert.match(web, /from\\('scheduled_messages'\\)/);
+  assert.ok(web.includes('async function scheduleDraft()'));
+  assert.ok(web.includes("from('scheduled_messages')"));
   assert.equal(web, docs, 'Android companion web clients must remain synchronized');
 });
 
 test('scheduled dispatcher endpoint requires a secret and server-side service role key', () => {
-  assert.match(scheduledApi, /internal\\/scheduled-messages\\/run/);
+  assert.ok(scheduledApi.includes('/internal/scheduled-messages/run'));
   assert.match(scheduledApi, /NEXCHAT_SCHEDULER_SECRET/);
   assert.match(scheduledApi, /SUPABASE_SERVICE_ROLE_KEY/);
   assert.match(scheduledApi, /timingSafeEqual/);
