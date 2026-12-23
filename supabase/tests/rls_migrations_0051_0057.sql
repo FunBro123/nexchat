@@ -252,33 +252,33 @@ CREATE POLICY "Members create channels" ON public.community_channels
     )
   );
 
-\\ir ../migrations/0060_atomic_community_creation.sql
+\ir ../migrations/0060_atomic_community_creation.sql
 
 SET ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000a',false);
-SELECT public.create_community('Community A','A description','public') AS community_a_id \\gset
+SELECT set_config('test.community_a_id',public.create_community('Community A','A description','public')::text,false);
 DO $$ BEGIN
-  IF (SELECT count(*) FROM public.communities WHERE id=:'community_a_id'::uuid AND owner_id=auth.uid()) <> 1 THEN
+  IF (SELECT count(*) FROM public.communities WHERE id=current_setting('test.community_a_id')::uuid AND owner_id=auth.uid()) <> 1 THEN
     RAISE EXCEPTION 'community A was not created for authenticated owner';
   END IF;
-  IF (SELECT count(*) FROM public.community_members WHERE community_id=:'community_a_id'::uuid AND user_id=auth.uid() AND role='owner') <> 1 THEN
+  IF (SELECT count(*) FROM public.community_members WHERE community_id=current_setting('test.community_a_id')::uuid AND user_id=auth.uid() AND role='owner') <> 1 THEN
     RAISE EXCEPTION 'community owner membership missing';
   END IF;
-  IF (SELECT count(*) FROM public.community_channels WHERE community_id=:'community_a_id'::uuid AND name='общий' AND created_by=auth.uid()) <> 1 THEN
+  IF (SELECT count(*) FROM public.community_channels WHERE community_id=current_setting('test.community_a_id')::uuid AND name='общий' AND created_by=auth.uid()) <> 1 THEN
     RAISE EXCEPTION 'default channel missing';
   END IF;
 END $$;
 
 SELECT set_config('request.jwt.claim.sub','00000000-0000-0000-0000-00000000000b',false);
-SELECT public.create_community('Community B','Private description','private') AS community_b_id \\gset
+SELECT set_config('test.community_b_id',public.create_community('Community B','Private description','private')::text,false);
 DO $$ BEGIN
-  IF (SELECT count(*) FROM public.communities WHERE id=:'community_b_id'::uuid AND owner_id=auth.uid() AND visibility='private') <> 1 THEN
+  IF (SELECT count(*) FROM public.communities WHERE id=current_setting('test.community_b_id')::uuid AND owner_id=auth.uid() AND visibility='private') <> 1 THEN
     RAISE EXCEPTION 'community B was not created as private for user B';
   END IF;
-  IF (SELECT count(*) FROM public.community_members WHERE community_id=:'community_b_id'::uuid AND user_id=auth.uid() AND role='owner') <> 1 THEN
+  IF (SELECT count(*) FROM public.community_members WHERE community_id=current_setting('test.community_b_id')::uuid AND user_id=auth.uid() AND role='owner') <> 1 THEN
     RAISE EXCEPTION 'community B owner membership missing';
   END IF;
-  IF (SELECT count(*) FROM public.community_channels WHERE community_id=:'community_b_id'::uuid) <> 1 THEN
+  IF (SELECT count(*) FROM public.community_channels WHERE community_id=current_setting('test.community_b_id')::uuid) <> 1 THEN
     RAISE EXCEPTION 'community B default channel missing';
   END IF;
 END $$;
