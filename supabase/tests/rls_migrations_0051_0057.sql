@@ -211,22 +211,22 @@ AS $$ SELECT EXISTS (
 ) $$;
 CREATE OR REPLACE FUNCTION public.is_community_owner(p_community_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
-AS $ SELECT EXISTS (
+AS $$ SELECT EXISTS (
   SELECT 1 FROM public.communities c
   WHERE c.id=p_community_id AND c.owner_id=auth.uid()
-) $;
+) $$;
 CREATE OR REPLACE FUNCTION public.is_community_admin(p_community_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
-AS $ SELECT EXISTS (
+AS $$ SELECT EXISTS (
   SELECT 1 FROM public.community_members cm
   WHERE cm.community_id=p_community_id AND cm.user_id=auth.uid() AND cm.role IN ('owner','admin')
-) $;
+) $$;
 CREATE OR REPLACE FUNCTION public.is_community_public(p_community_id uuid)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=''
-AS $ SELECT EXISTS (
+AS $$ SELECT EXISTS (
   SELECT 1 FROM public.communities c
   WHERE c.id=p_community_id AND c.visibility='public'
-) $;
+) $$;
 GRANT USAGE ON SCHEMA private TO authenticated;
 GRANT EXECUTE ON FUNCTION private.can_join_community(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.is_community_owner(uuid) TO authenticated;
