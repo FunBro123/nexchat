@@ -123,7 +123,7 @@ class NexUnifiedPushService : PushService() {
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
-        manager.notify(messageId.hashCode(), notification)
+        manager.notify((chatId + messageId).hashCode(), notification)
     }
 
     companion object {
