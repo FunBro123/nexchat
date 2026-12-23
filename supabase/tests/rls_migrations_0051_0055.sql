@@ -53,7 +53,7 @@ GRANT USAGE ON SCHEMA public TO authenticated;
 \ir ../migrations/0055_chat_notification_preferences.sql
 \ir ../migrations/0056_push_subscriptions.sql
 
-DO $ BEGIN
+DO $push$ BEGIN
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='public.push_subscriptions'::regclass) THEN
     RAISE EXCEPTION 'push_subscriptions must have RLS enabled';
   END IF;
@@ -62,7 +62,7 @@ DO $ BEGIN
      has_table_privilege('anon','public.push_subscriptions','SELECT') THEN
     RAISE EXCEPTION 'client roles must not access push_subscriptions directly';
   END IF;
-END $;
+END $push$;
 
 -- Seed two separate chats and three users.
 INSERT INTO auth.users(id) VALUES
