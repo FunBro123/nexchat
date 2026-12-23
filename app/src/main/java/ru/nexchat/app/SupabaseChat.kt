@@ -51,7 +51,8 @@ data class NexMessage(
     val attachmentSize: Long? = null,
     val editedAt: String? = null,
     val replyToMessageId: String? = null,
-    val forwardedFromMessageId: String? = null
+    val forwardedFromMessageId: String? = null,
+    val silent: Boolean = false
 )
 data class NexPollVote(val pollMessageId: String, val userId: String, val optionIndex: Int)
 data class NexMessageReceipt(
@@ -1068,7 +1069,7 @@ object SupabaseChat {
             "&" + URLEncoder.encode(expression.substringBefore("="), "UTF-8") + "=" + URLEncoder.encode(expression.substringAfter("="), "UTF-8")
         }.orEmpty()
         val offsetFilter = if (beforeMessage == null) "&offset=$safeOffset" else ""
-        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id&chat_id=eq.$id$cursorFilter&order=created_at.desc,id.desc&limit=100$offsetFilter"
+        val path = "/rest/v1/messages?select=id,chat_id,sender_id,body,created_at,message_type,attachment_path,attachment_name,attachment_mime,attachment_size,edited_at,reply_to_message_id,forwarded_from_message_id,silent&chat_id=eq.$id$cursorFilter&order=created_at.desc,id.desc&limit=100$offsetFilter"
         val (code, raw) = request("GET", path, accessToken)
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
         val array = JSONArray(raw)
@@ -1082,7 +1083,8 @@ object SupabaseChat {
                 item.optString("attachment_path").takeIf { it.isNotBlank() && it != "null" },
                 item.optString("attachment_name").takeIf { it.isNotBlank() && it != "null" },
                 item.optString("attachment_mime").takeIf { it.isNotBlank() && it != "null" },
-                item.optLong("attachment_size").takeIf { it > 0 }
+                item.optLong("attachment_size").takeIf { it > 0 },
+                silent = item.optBoolean("silent", false)
             )
         }
         ChatApiResult(true, messages.filterNot { it.id in hiddenIds }.reversed())
@@ -1218,6 +1220,7 @@ object SupabaseChat {
             .put("sender_id", senderId)
             .put("body", cleanMessage)
             .put("message_type", "text")
+            .put("silent", silent)
         if (!replyToMessageId.isNullOrBlank()) body.put("reply_to_message_id", replyToMessageId)
         val (code, raw) = request("POST", "/rest/v1/messages", accessToken, body.toString(), "return=representation")
         if (code !in 200..299) return ChatApiResult(false, message = errorMessage(code, raw))
@@ -1226,7 +1229,8 @@ object SupabaseChat {
         val sent = NexMessage(
             item.optString("id"), item.optString("chat_id"),
             item.optString("sender_id"), item.optString("body"),
-            item.optString("created_at")
+            item.optString("created_at"),
+            silent = item.optBoolean("silent", false)
         )
         // Push delivery is best-effort: a missing provider must never block sending a chat message.
         runCatching {
