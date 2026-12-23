@@ -108,3 +108,15 @@ The envelope must be authenticated as a whole. Reject unknown versions, malforme
 ## Release rule
 
 Until the gates above pass, NEXCHAT must label the feature as planned/in development, not end-to-end encrypted. Existing chats remain ordinary server-readable chats. Never silently convert or misrepresent their security state.
+
+## Library compatibility findings (2026-12-23)
+
+The official `signalapp/libsignal` repository exposes Java and TypeScript APIs over Rust, but its README says use outside Signal is unsupported and APIs may change. Its Android build documentation currently specifies JDK 21, while this repository's Android build targets Java 17. The published TypeScript package is a Node native addon; it is not a browser bundle. Therefore it is not a drop-in shared Android + Web dependency.
+
+Consequences:
+- Do not add `@signalapp/libsignal-client` to the browser page and assume Web support.
+- Do not add the Android artifact until the JDK/toolchain and native ABI compatibility are validated on the project's CI and supported Android devices.
+- Investigate a maintained, audited Rust/WASM browser path or a separate reviewed browser implementation with identical protocol test vectors. A wrapper around an unsupported native addon is not sufficient.
+- A candidate group implementation such as `mls-rs` advertises MLS support, but browser/WASM packaging, maintenance, security review, storage semantics and Android interoperability still need independent validation before adoption.
+
+The protocol choice remains OPEN until a single cross-platform interoperability plan passes a prototype spike and published test vectors. This avoids shipping two clients that both claim E2EE but cannot decrypt each other's messages.
