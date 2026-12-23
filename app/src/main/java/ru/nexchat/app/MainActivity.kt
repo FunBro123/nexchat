@@ -124,17 +124,25 @@ private suspend fun compressVideoForChat(context: android.content.Context, sourc
         }
     }
 
-private val Bg = Color(0xFF07111F)
-private val Panel = Color(0xCC182B45)
-private val Muted = Color(0xFF9BAFC8)
-private val Accent = Color(0xFF5C9DFF)
-private val Cyan = Color(0xFF8BD8FF)
-private val Green = Color(0xFF55DDB0)
+private val Bg = Color(0xFF080F1D)
+private val Panel = Color(0xD91A2D49)
+private val Muted = Color(0xFFA8B9D0)
+private val Accent = Color(0xFF65A7FF)
+private val Cyan = Color(0xFF9BE2FF)
+private val Green = Color(0xFF62E4B8)
 
 private fun Modifier.liquidGlass(shape: RoundedCornerShape = RoundedCornerShape(22.dp)): Modifier = this
     .clip(shape)
-    .background(Brush.linearGradient(listOf(Color.White.copy(alpha = .14f), Color.White.copy(alpha = .055f), Color(0xFF78BFFF).copy(alpha = .045f))))
-    .border(1.dp, Brush.linearGradient(listOf(Color.White.copy(alpha = .30f), Color.White.copy(alpha = .075f), Color(0xFF8BCBFF).copy(alpha = .20f))), shape)
+    .background(Brush.linearGradient(listOf(
+        Color(0xFFB8DCFF).copy(alpha = .17f),
+        Color.White.copy(alpha = .075f),
+        Color(0xFF4F8DDA).copy(alpha = .09f)
+    )))
+    .border(1.dp, Brush.linearGradient(listOf(
+        Color.White.copy(alpha = .34f),
+        Color.White.copy(alpha = .10f),
+        Color(0xFF8BCBFF).copy(alpha = .25f)
+    )), shape)
 
 // Keep every chat returned by the server visible; titles are user data,
 // so the UI must not silently hide chats based on their names.
