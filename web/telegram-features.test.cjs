@@ -28,6 +28,15 @@ test('Android client can load/create group topics and persist topic-scoped messa
   assert.match(ui, /onSend\(activeTopicId, mentionedMemberIds/);
 });
 
+test('Android exposes indexed hashtag search in the chat search field', () => {
+  const android = fs.readFileSync('app/src/main/java/ru/nexchat/app/SupabaseChat.kt', 'utf8');
+  const ui = fs.readFileSync('app/src/main/java/ru/nexchat/app/MainActivity.kt', 'utf8');
+  assert.match(android, /fun searchHashtag\(/);
+  assert.match(android, /message_hashtags\?select=message_id/);
+  assert.match(ui, /Поиск по сообщениям или #хештегу/);
+  assert.match(ui, /SupabaseChat\.searchHashtag/);
+});
+
 test('mentions are resolved only against members of the active chat', () => {
   assert.match(web, /function mentionedMemberIds\(body\)/);
   assert.match(web, /allowed\.has\(p\.id\)/);
