@@ -166,12 +166,12 @@ DO $$ BEGIN
 END $$;
 
 RESET ROLE;
-DO $ BEGIN
+DO $silent$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='b0000000-0000-0000-0000-000000000002' AND silent=true) THEN
     RAISE EXCEPTION 'silent message flag was not persisted';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.messages WHERE id='e0000000-0000-0000-0000-000000000005' AND silent=false) THEN
     RAISE EXCEPTION 'existing message did not default to normal delivery';
   END IF;
-END $;
+END $silent$;
 SELECT 'PASS: migrations 0051-0057 applied and RLS/ownership regression checks passed' AS result;
