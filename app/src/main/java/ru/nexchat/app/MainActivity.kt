@@ -247,12 +247,6 @@ private fun NexChatApp() {
     var adminBusy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    fun mentionedMemberIds(body: String, members: List<NexGroupMember>): List<String> {
-        val names = Regex("(?<![A-Za-z0-9_])@([A-Za-z0-9_]{3,32})")
-            .findAll(body).map { it.groupValues[1].lowercase() }.toSet()
-        return members.filter { it.username.lowercase() in names }.map { it.userId }.distinct()
-    }
-
     SideEffect { SupabaseChat.initialize(context) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -1796,26 +1790,7 @@ private fun StoriesScreen(
                         }
                         Text(if (story.ownerId == currentUserId) "Моя" else "Открыть", color = Cyan, fontSize = 12.sp)
                     }
-                    if (chat.isGroup) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box {
-                    OutlinedButton(onClick = { topicMenuExpanded = true }) {
-                        Text(groupTopics.firstOrNull { it.id == activeTopicId }?.let { "${it.icon} ${it.name}" } ?: "💬 Все сообщения")
-                    }
-                    DropdownMenu(expanded = topicMenuExpanded, onDismissRequest = { topicMenuExpanded = false }) {
-                        DropdownMenuItem(text = { Text("💬 Все сообщения") }, onClick = { activeTopicId = null; topicMenuExpanded = false })
-                        groupTopics.forEach { topic ->
-                            DropdownMenuItem(text = { Text("${topic.icon} ${topic.name}") }, onClick = { activeTopicId = topic.id; topicMenuExpanded = false })
-                        }
-                    }
-                }
-                Spacer(Modifier.weight(1f))
-                if (groupRoster.firstOrNull { it.userId == currentUserId }?.isAdmin == true) {
-                    TextButton(onClick = { topicNameDraft = ""; showCreateTopicDialog = true }) { Text("+ Тема", color = Cyan) }
-                }
-            }
-        }
-        HorizontalDivider(color = Color(0xFF1B2638))
+                    HorizontalDivider(color = Color(0xFF1B2638))
                 }
             }
         }
@@ -2503,6 +2478,13 @@ private fun ChatScreen(
     onAudioCall: () -> Unit, onVideoCall: () -> Unit, loadingOlderMessages: Boolean, noOlderMessages: Boolean, onLoadOlder: () -> Unit, onManage: (() -> Unit)? = null
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    fun mentionedMemberIds(body: String, members: List<NexGroupMember>): List<String> {
+        val names = Regex("(?<![A-Za-z0-9_])@([A-Za-z0-9_]{3,32})")
+            .findAll(body).map { it.groupValues[1].lowercase() }.toSet()
+        return members.filter { it.username.lowercase() in names }.map { it.userId }.distinct()
+    }
+
+
     val scope = rememberCoroutineScope()
     var messageSearchActive by remember(chat.id) { mutableStateOf(false) }
     var messageSearchQuery by remember(chat.id) { mutableStateOf("") }
@@ -2512,13 +2494,13 @@ private fun ChatScreen(
     var pollVotes by remember(chat.id) { mutableStateOf(emptyList<NexPollVote>()) }
     var selectedMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
     var locallyHiddenMessageIds by remember(chat.id) { mutableStateOf(emptySet<String>()) }
-    val displayedMessages = (if (messageSearchActive) messageSearchResults else messages).filterNot { it.id in locallyHiddenMessageIds }.filter { activeTopicId == null || it.topicId == activeTopicId }
     var groupRoster by remember(chat.id) { mutableStateOf(emptyList<NexGroupMember>()) }
     var groupTopics by remember(chat.id) { mutableStateOf(emptyList<NexGroupTopic>()) }
     var activeTopicId by remember(chat.id) { mutableStateOf<String?>(null) }
     var topicMenuExpanded by remember(chat.id) { mutableStateOf(false) }
     var showCreateTopicDialog by remember(chat.id) { mutableStateOf(false) }
     var topicNameDraft by remember(chat.id) { mutableStateOf("") }
+    val displayedMessages = (if (messageSearchActive) messageSearchResults else messages).filterNot { it.id in locallyHiddenMessageIds }.filter { activeTopicId == null || it.topicId == activeTopicId }
     var typingCount by remember(chat.id) { mutableIntStateOf(0) }
     var reactionCounts by remember(chat.id) { mutableStateOf<Map<String, Map<String, Int>>>(emptyMap()) }
     val messageIdsForReactions = messages.joinToString(",") { it.id }
@@ -2810,6 +2792,25 @@ private fun ChatScreen(
                 Icon(Icons.Default.Videocam, if (chat.isGroup) "Групповой видеозвонок" else "Видеозвонок", tint = Cyan)
             }
             if (onManage != null) IconButton(onClick = onManage) { Icon(Icons.Default.Settings, "Управление группой", tint = Cyan) }
+        }
+        if (chat.isGroup) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box {
+                    OutlinedButton(onClick = { topicMenuExpanded = true }) {
+                        Text(groupTopics.firstOrNull { it.id == activeTopicId }?.let { "${it.icon} ${it.name}" } ?: "💬 Все сообщения")
+                    }
+                    DropdownMenu(expanded = topicMenuExpanded, onDismissRequest = { topicMenuExpanded = false }) {
+                        DropdownMenuItem(text = { Text("💬 Все сообщения") }, onClick = { activeTopicId = null; topicMenuExpanded = false })
+                        groupTopics.forEach { topic ->
+                            DropdownMenuItem(text = { Text("${topic.icon} ${topic.name}") }, onClick = { activeTopicId = topic.id; topicMenuExpanded = false })
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (groupRoster.firstOrNull { it.userId == currentUserId }?.isAdmin == true) {
+                    TextButton(onClick = { topicNameDraft = ""; showCreateTopicDialog = true }) { Text("+ Тема", color = Cyan) }
+                }
+            }
         }
         HorizontalDivider(color = Color(0xFF1B2638))
         if (selectedMessageIds.isNotEmpty()) {
