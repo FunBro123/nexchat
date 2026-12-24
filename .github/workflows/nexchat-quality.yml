@@ -127,6 +127,9 @@ jobs:
           grep -q "SECURITY INVOKER" supabase/migrations/0060_atomic_community_creation.sql
           grep -q "REVOKE ALL ON FUNCTION public.create_community" supabase/migrations/0060_atomic_community_creation.sql
           test -s supabase/migrations/0056_push_subscriptions.sql
+          test -s supabase/migrations/0061_fcm_device_tokens.sql
+          test -s supabase/migrations/0062_fcm_web_platform.sql
+          grep -q "platform in ('android', 'web')" supabase/migrations/0062_fcm_web_platform.sql
           grep -q "enable row level security" supabase/migrations/0056_push_subscriptions.sql
           grep -q "revoke all on table public.push_subscriptions" supabase/migrations/0056_push_subscriptions.sql
           test -s supabase/migrations/0037_revoke_anon_group_rpc_access.sql
