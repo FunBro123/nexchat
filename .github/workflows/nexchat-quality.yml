@@ -87,6 +87,8 @@ jobs:
         run: node --test web/push-notifications.test.cjs
       - name: Test encrypted FCM token registration
         run: node --test layero/nexchat-api/test/fcm-push.test.cjs
+      - name: Test Firebase Web Messaging integration
+        run: node --test web/firebase-messaging.test.cjs
       - name: Test cross-platform silent message delivery
         run: node --test web/silent-send.test.cjs
       - name: Prevent premature E2EE claims in clients
