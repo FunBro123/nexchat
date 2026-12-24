@@ -7,7 +7,7 @@ on:
       - "docs/**"
       - "web/**"
       - "layero/nexchat-api/**"
-      - "app/**"\n      - "app/**"
+      - "app/**"
       - "supabase/migrations/**"
       - ".github/workflows/nexchat-quality.yml"
   pull_request:
