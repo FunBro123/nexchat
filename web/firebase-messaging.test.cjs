@@ -18,7 +18,7 @@ test("Firebase Web Messaging is initialized with the registered NEXCHAT web app"
 });
 
 test("Web FCM tokens are registered and revoked through authenticated API", () => {
-  assert.ok(web.includes("pushApi('/push/fcm/register',{token})"));
+  assert.ok(web.includes("pushApi('/push/fcm/register',{token,platform:'web'})"));
   assert.ok(web.includes("pushApi('/push/fcm/unregister',{token})"));
   assert.ok(web.includes("session?.access_token"));
 });
