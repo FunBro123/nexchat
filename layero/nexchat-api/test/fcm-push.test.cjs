@@ -78,3 +78,27 @@ test("FCM registration rejects malformed tokens before storage", async () => {
   assert.equal(res.status, 400);
   assert.equal(databaseTouched, false);
 });
+
+
+test("Web FCM registration stores the web platform", async () => {
+  const key = Buffer.alloc(32, 7);
+  let stored;
+  const service = createPushService({
+    env: {
+      NEXCHAT_PUSH_SERVICE_ROLE_KEY: "server-only",
+      NEXCHAT_PUSH_ENCRYPTION_KEY: key.toString("base64"),
+      SUPABASE_ANON_KEY: "public-anon"
+    },
+    fetchImpl: async (url, init = {}) => {
+      if (String(url).endsWith("/auth/v1/user")) return response(200, { id: "11111111-1111-4111-8111-111111111111" });
+      stored = JSON.parse(init.body);
+      return response(204);
+    },
+    webPush: { setVapidDetails() {} },
+    logger: { error() {}, warn() {} }
+  });
+  const res = output();
+  await service.handle(request({ token: "web-fcm-registration-token-".repeat(8), platform: "web" }), res, "/push/fcm/register");
+  assert.equal(res.status, 200);
+  assert.equal(stored.platform, "web");
+});
