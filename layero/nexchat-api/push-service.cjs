@@ -210,7 +210,7 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
             user_id: user.id,
             token_hash: tokenHash,
             token_ciphertext: encrypt(token, encryptionKey),
-            platform: "android",
+            platform: body.platform === "web" ? "web" : "android",
             updated_at: new Date().toISOString()
           })
         });
