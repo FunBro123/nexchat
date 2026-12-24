@@ -973,12 +973,13 @@ async function enableFirebaseWebPush(){
  if(!('serviceWorker'in navigator)||!('Notification'in window))throw new Error('Этот браузер не поддерживает push-уведомления.');
  const permission=await Notification.requestPermission();
  if(permission!=='granted')throw new Error('Разрешение на уведомления не выдано.');
- const registration=await navigator.serviceWorker.register('./firebase-messaging-sw.js',{scope:'./'});
+ const registration=await navigator.serviceWorker.register('./fcm/firebase-messaging-sw.js',{scope:'./fcm/'});
  const messaging=getNexFirebaseMessaging();
  const token=await messaging.getToken({vapidKey:FIREBASE_WEB_VAPID_KEY,serviceWorkerRegistration:registration});
  if(!token)throw new Error('Firebase не выдал токен устройства.');
  await pushApi('/push/fcm/register',{token});
  $('push-enable').textContent='Отключить уведомления';
+ localStorage.setItem('nexchat.push.enabled','1');
 }
 async function disableFirebaseWebPush(){
  const messaging=getNexFirebaseMessaging();
@@ -987,6 +988,7 @@ async function disableFirebaseWebPush(){
  if(token)await pushApi('/push/fcm/unregister',{token});
  await messaging.deleteToken();
  $('push-enable').textContent='Включить уведомления';
+ localStorage.removeItem('nexchat.push.enabled');
 }
 async function enableWebPush(){
  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))throw new Error('Этот браузер не поддерживает Web Push.');
@@ -1000,6 +1002,7 @@ async function enableWebPush(){
  if(!subscription)subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushBase64UrlBytes(config.vapidPublicKey)});
  await pushApi('/push/register',{platform:'web',endpoint:subscription.endpoint,keys:subscription.toJSON().keys});
  $('push-enable').textContent='Отключить уведомления';
+ localStorage.setItem('nexchat.push.enabled','1');
 }
 async function disableWebPush(){
  const registration=await navigator.serviceWorker.getRegistration('./');
@@ -1008,19 +1011,21 @@ async function disableWebPush(){
   try{await pushApi('/push/unregister',{endpoint:subscription.endpoint})}finally{await subscription.unsubscribe()}
  }
  $('push-enable').textContent='Включить уведомления';
+ localStorage.removeItem('nexchat.push.enabled');
 }
 $('push-enable').onclick=async()=>{
  const button=$('push-enable');button.disabled=true;
  try{
   if(!session?.access_token)throw new Error('Сначала войдите в аккаунт.');
-  const messaging=getNexFirebaseMessaging();
-  const registration=await navigator.serviceWorker.getRegistration('./');
-  const currentToken=await messaging.getToken({vapidKey:FIREBASE_WEB_VAPID_KEY,serviceWorkerRegistration:registration||undefined}).catch(()=>null);
-  if(currentToken){await disableFirebaseWebPush();return;}
-  try{await enableFirebaseWebPush();}
-  catch(fcmError){
-   console.warn('Firebase Web Push unavailable; trying existing Web Push:',fcmError);
-   await enableWebPush();
+  if(localStorage.getItem('nexchat.push.enabled')==='1'){
+   const messaging=getNexFirebaseMessaging();
+   try{await disableFirebaseWebPush();}catch(fcmError){await disableWebPush();}
+  }else{
+   try{await enableFirebaseWebPush();}
+   catch(fcmError){
+    console.warn('Firebase Web Push unavailable; trying existing Web Push:',fcmError);
+    await enableWebPush();
+   }
   }
  }catch(error){alert(error.message||'Не удалось настроить уведомления.')}
  finally{button.disabled=false}
