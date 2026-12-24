@@ -4,7 +4,7 @@ const test = require("node:test");
 
 const web = fs.readFileSync("web/index.html", "utf8");
 const docs = fs.readFileSync("docs/index.html", "utf8");
-const worker = fs.readFileSync("web/firebase-messaging-sw.js", "utf8");
+const worker = fs.readFileSync("web/fcm/firebase-messaging-sw.js", "utf8");
 
 test("Web and docs clients stay byte-for-byte synchronized", () => {
   assert.equal(docs, web);
