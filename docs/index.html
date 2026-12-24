@@ -977,7 +977,7 @@ async function enableFirebaseWebPush(){
  const messaging=getNexFirebaseMessaging();
  const token=await messaging.getToken({vapidKey:FIREBASE_WEB_VAPID_KEY,serviceWorkerRegistration:registration});
  if(!token)throw new Error('Firebase не выдал токен устройства.');
- await pushApi('/push/fcm/register',{token});
+ await pushApi('/push/fcm/register',{token,platform:'web'});
  $('push-enable').textContent='Отключить уведомления';
  localStorage.setItem('nexchat.push.enabled','1');
 }
