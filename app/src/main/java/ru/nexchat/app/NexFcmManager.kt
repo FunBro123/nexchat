@@ -7,6 +7,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 object NexFcmManager {
+    private const val API_BASE_URL = "https://nexchat-main.layero.app"
     private const val PREFS = "nexchat_fcm"
     private const val KEY_TOKEN = "registration_token"
 
@@ -24,7 +25,7 @@ object NexFcmManager {
         Thread {
             runCatching {
                 val payload = JSONObject().put("token", token)
-                val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/push/fcm/register")
+                val connection = (URL(API_BASE_URL + "/push/fcm/register")
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 12_000
@@ -53,7 +54,7 @@ object NexFcmManager {
         Thread {
             runCatching {
                 val payload = JSONObject().put("token", token)
-                val connection = (URL(BuildConfig.SUPABASE_URL.trimEnd('/') + "/push/fcm/unregister")
+                val connection = (URL(API_BASE_URL + "/push/fcm/unregister")
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "POST"
                     connectTimeout = 10_000
