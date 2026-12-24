@@ -114,7 +114,28 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
       logger.error("Invalid NEXCHAT VAPID configuration:", error?.message || error);
     }
   }
-  const configured = Boolean(vapidValid && serviceKey && encryptionKey.length === 32);
+  const storageConfigured = Boolean(serviceKey && encryptionKey.length === 32);
+  let firebaseMessaging = null;
+  let firebaseConfigured = false;
+  const firebaseProjectId = env.FIREBASE_PROJECT_ID || "nexchat-4cc38";
+  if (storageConfigured && env.FIREBASE_SERVICE_ACCOUNT_JSON) {
+    try {
+      const account = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT_JSON);
+      if (account.project_id !== firebaseProjectId || !account.client_email || !account.private_key) {
+        throw new Error("Firebase service account does not match configured project");
+      }
+      const { getApps, initializeApp, cert } = require("firebase-admin/app");
+      const { getMessaging } = require("firebase-admin/messaging");
+      const app = getApps().find(item => item.name === "nexchat-fcm") ||
+        initializeApp({ credential: cert(account), projectId: firebaseProjectId }, "nexchat-fcm");
+      firebaseMessaging = getMessaging(app);
+      firebaseConfigured = true;
+    } catch (error) {
+      logger.error("Firebase Admin initialization failed:", error?.message || error);
+    }
+  }
+  const webPushConfigured = Boolean(vapidValid && storageConfigured);
+  const configured = webPushConfigured;
 
   async function authenticate(req) {
     const token = (req.headers.authorization || "").match(/^Bearer\s+(.+)$/i)?.[1];
@@ -150,9 +171,9 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
 
   async function handle(req, res, pathname) {
     if (pathname === "/push/config" && req.method === "GET") {
-      return json(res, 200, { enabled: configured, vapidPublicKey: configured ? publicKey : null });
+      return json(res, 200, { enabled: webPushConfigured, vapidPublicKey: webPushConfigured ? publicKey : null });
     }
-    if (!["/push/register", "/push/unregister", "/push/notify"].includes(pathname)) return false;
+    if (!["/push/register", "/push/unregister", "/push/fcm/register", "/push/fcm/unregister", "/push/notify"].includes(pathname)) return false;
     if (req.method !== "POST") {
       json(res, 405, { error: "Method not allowed" });
       return true;
@@ -161,8 +182,9 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
       json(res, 429, { error: "Too many push requests. Please retry shortly." });
       return true;
     }
-    if (!configured) {
-      json(res, 503, { error: "Push delivery is not configured on the server" });
+    if (!storageConfigured || (pathname === "/push/notify" && !webPushConfigured && !firebaseConfigured) ||
+        (pathname === "/push/register" && !webPushConfigured)) {
+      json(res, 503, { error: "Push storage or delivery is not configured on the server" });
       return true;
     }
 
@@ -173,6 +195,41 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
         return true;
       }
       const body = await readJson(req);
+
+      if (pathname === "/push/fcm/register") {
+        const token = typeof body.token === "string" ? body.token.trim() : "";
+        if (!storageConfigured || token.length < 100 || token.length > 4096 || /[\r\n\0]/.test(token)) {
+          json(res, 400, { error: "Invalid FCM registration token" });
+          return true;
+        }
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        await db("/rest/v1/fcm_device_tokens?on_conflict=user_id,token_hash", {
+          method: "POST",
+          headers: { prefer: "resolution=merge-duplicates,return=minimal" },
+          body: JSON.stringify({
+            user_id: user.id,
+            token_hash: tokenHash,
+            token_ciphertext: encrypt(token, encryptionKey),
+            platform: body.platform === "web" ? "web" : "android",
+            updated_at: new Date().toISOString()
+          })
+        });
+        json(res, 200, { ok: true });
+        return true;
+      }
+
+      if (pathname === "/push/fcm/unregister") {
+        const token = typeof body.token === "string" ? body.token.trim() : "";
+        if (token.length < 100 || token.length > 4096) {
+          json(res, 400, { error: "Invalid FCM registration token" });
+          return true;
+        }
+        const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
+        await db("/rest/v1/fcm_device_tokens?user_id=eq." + encodeURIComponent(user.id) +
+          "&token_hash=eq." + tokenHash, { method: "DELETE" });
+        json(res, 200, { ok: true });
+        return true;
+      }
 
       if (pathname === "/push/register") {
         const endpoint = typeof body.endpoint === "string" ? body.endpoint : "";
@@ -250,11 +307,41 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
         return true;
       }
       const targetList = "(" + activeIds.map(id => encodeURIComponent(id)).join(",") + ")";
-      const subscriptions = await db("/rest/v1/push_subscriptions?select=id,user_id,endpoint_ciphertext,p256dh_ciphertext,auth_ciphertext&user_id=in." +
-        encodeURIComponent(targetList));
+      const subscriptions = webPushConfigured
+        ? await db("/rest/v1/push_subscriptions?select=id,user_id,endpoint_ciphertext,p256dh_ciphertext,auth_ciphertext&user_id=in." +
+          encodeURIComponent(targetList))
+        : [];
+      const fcmTokens = firebaseConfigured
+        ? await db("/rest/v1/fcm_device_tokens?select=id,user_id,token_ciphertext&user_id=in." + encodeURIComponent(targetList))
+        : [];
       const payload = JSON.stringify({ type: "sync", chatId: message.chat_id, messageId: message.id });
       let delivered = 0;
       const expired = [];
+      const expiredFcm = [];
+      if (firebaseMessaging && fcmTokens.length) {
+        const tokens = fcmTokens.map(row => ({ row, token: decrypt(row.token_ciphertext, encryptionKey) }));
+        for (let offset = 0; offset < tokens.length; offset += 500) {
+          const chunk = tokens.slice(offset, offset + 500);
+          try {
+            const result = await firebaseMessaging.sendEachForMulticast({
+              tokens: chunk.map(item => item.token),
+              notification: { title: "NEXCHAT", body: "У вас новое сообщение" },
+              data: { type: "sync", chatId: String(message.chat_id), messageId: String(message.id) },
+              android: { priority: "high", ttl: 60 * 1000 }
+            });
+            delivered += result.successCount;
+            result.responses.forEach((response, index) => {
+              if (!response.success && [
+                "messaging/registration-token-not-registered",
+                "messaging/invalid-registration-token"
+              ].includes(response.error?.code)) expiredFcm.push(chunk[index].row.id);
+              else if (!response.success) logger.warn("FCM delivery failed:", response.error?.code || "unknown");
+            });
+          } catch (error) {
+            logger.warn("FCM multicast failed:", error?.message || "unknown");
+          }
+        }
+      }
       for (const row of subscriptions || []) {
         try {
           const endpoint = decrypt(row.endpoint_ciphertext, encryptionKey);
@@ -282,6 +369,9 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
       if (expired.length) {
         await db("/rest/v1/push_subscriptions?id=in." + encodeURIComponent("(" + expired.join(",") + ")"), { method: "DELETE" });
       }
+      if (expiredFcm.length) {
+        await db("/rest/v1/fcm_device_tokens?id=in." + encodeURIComponent("(" + expiredFcm.join(",") + ")"), { method: "DELETE" });
+      }
       json(res, 200, { ok: true, delivered });
       return true;
     } catch (error) {
@@ -293,7 +383,7 @@ function createPushService({ env = process.env, fetchImpl = fetch, webPush = req
     }
   }
 
-  return { configured, handle };
+  return { configured, webPushConfigured, firebaseConfigured, handle };
 }
 
 module.exports = { createPushService, encrypt, decrypt, validateEndpoint, isPrivateAddress };

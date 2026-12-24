@@ -7,6 +7,7 @@ on:
       - "docs/**"
       - "web/**"
       - "layero/nexchat-api/**"
+      - "app/**"
       - "supabase/migrations/**"
       - ".github/workflows/nexchat-quality.yml"
   pull_request:
@@ -15,6 +16,7 @@ on:
       - "docs/**"
       - "web/**"
       - "layero/nexchat-api/**"
+      - "app/**"
       - "supabase/migrations/**"
       - ".github/workflows/nexchat-quality.yml"
   workflow_dispatch:
@@ -32,7 +34,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Verify web clients are synchronized and scripts parse
         run: |
           set -euo pipefail
@@ -83,6 +85,10 @@ jobs:
         run: node --test web/chat-notifications.test.cjs
       - name: Test Web Push registration and delivery wiring
         run: node --test web/push-notifications.test.cjs
+      - name: Test encrypted FCM token registration
+        run: node --test layero/nexchat-api/test/fcm-push.test.cjs
+      - name: Test Firebase Web Messaging integration
+        run: node --test web/firebase-messaging.test.cjs
       - name: Test cross-platform silent message delivery
         run: node --test web/silent-send.test.cjs
       - name: Prevent premature E2EE claims in clients
@@ -98,7 +104,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Check API syntax and run proxy tests
         run: |
           set -euo pipefail
@@ -123,6 +129,9 @@ jobs:
           grep -q "SECURITY INVOKER" supabase/migrations/0060_atomic_community_creation.sql
           grep -q "REVOKE ALL ON FUNCTION public.create_community" supabase/migrations/0060_atomic_community_creation.sql
           test -s supabase/migrations/0056_push_subscriptions.sql
+          test -s supabase/migrations/0061_fcm_device_tokens.sql
+          test -s supabase/migrations/0062_fcm_web_platform.sql
+          grep -q "platform in ('android', 'web')" supabase/migrations/0062_fcm_web_platform.sql
           grep -q "enable row level security" supabase/migrations/0056_push_subscriptions.sql
           grep -q "revoke all on table public.push_subscriptions" supabase/migrations/0056_push_subscriptions.sql
           test -s supabase/migrations/0037_revoke_anon_group_rpc_access.sql
